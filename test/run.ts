@@ -675,6 +675,35 @@ for (const id of smallItems.slice(1)) await call("POST", "/api/item-mark", { bod
 su = (await order(small.process_code as string)).units.find((u: any) => u.unit === small.pi_number);
 assert.equal(stepOf(su, "fci").status, "done", "todos os itens com FCI fecham a etapa");
 
+// Item sem código na planilha (Chave vazia): o Freeway completa pela PO do pedido, casando a descrição
+// do fornecedor, e cobra nos próximos passos o preenchimento da Chave pelo time de Importação.
+{
+  const it = (await env.DB.query(
+    `SELECT i.id, i.process_code, i.item_supplier, i.sku_key, i.sku_code FROM order_items i JOIN orders o ON o.process_code = i.process_code
+      WHERE i.removed_at IS NULL AND i.item_supplier IS NOT NULL AND o.po_status = 'Aberta'
+        AND i.process_code NOT IN (SELECT process_code FROM shipments WHERE removed_at IS NULL)
+        AND i.process_code NOT IN (SELECT scope FROM sku_lists WHERE source = 'po') LIMIT 1`, [],
+  )).rows[0];
+  assert.ok(it, "pedido aberto, sem frete, para o teste dos códigos da PO");
+  await env.DB.exec(`UPDATE order_items SET sku_key = NULL, sku_code = NULL WHERE id = ?`, [it.id]);
+  const po = (name: string, code: string) => env.DB.exec(`INSERT INTO sku_lists (scope, code, name, qty, source, created_by, created_at) VALUES (?, ?, ?, 10, 'po', 'teste', '2026-11-30')`, [it.process_code, code, name]);
+  await po(`  ${String(it.item_supplier).toLowerCase().replace(/ /g, "  ")} `, "ZZ123456");
+  await po("Outro produto da PO", "ZZ123457");
+  const { fillCodesFromPo } = await import("../src/domain/skucodes");
+  const f1 = await fillCodesFromPo(env.DB);
+  assert.ok(f1.itens >= 1, JSON.stringify(f1));
+  assert.equal((await env.DB.query(`SELECT sku_code FROM order_items WHERE id = ?`, [it.id], )).rows[0].sku_code, "ZZ123456", "código da PO pela descrição do fornecedor");
+  assert.equal((await fillCodesFromPo(env.DB)).itens, 0, "já preenchido, não grava de novo");
+  const pu = (await order(it.process_code as string)).units[0];
+  const pi = pu.items.find((i: any) => i.id === it.id);
+  assert.deepEqual([pi.code, pi.code_missing_in_sheet, pi.code_from], ["ZZ123456", true, "po"]);
+  const ns = pu.next_steps.find((x: any) => x.step_key === "itens");
+  assert.ok(ns && ns.team === "importacao" && ns.label.includes("coluna Chave"), JSON.stringify(pu.next_steps));
+  console.log(`Códigos da PO: ${it.process_code} · ${ns.label}`);
+  await env.DB.exec(`UPDATE order_items SET sku_key = ?, sku_code = ? WHERE id = ?`, [it.sku_key, it.sku_code, it.id]);
+  await env.DB.exec(`DELETE FROM sku_lists WHERE scope = ? AND created_by = 'teste'`, [it.process_code]);
+}
+
 // Aba Perguntar: o pedido citado vai com todos os detalhes; pergunta sobre Itapeva faz a IA consultar o GDI.
 const ch = await call("POST", "/api/chat", { body: { messages: [{ role: "user", content: "como está o BBI25205.2?" }] } });
 assert.ok(ch.answer.includes("BBI25205"), ch.answer);

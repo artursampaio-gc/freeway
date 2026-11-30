@@ -6,6 +6,7 @@ import { aiStatus, refreshAi } from "./domain/ai";
 import { aiConfigured } from "./integrations/aiproxy";
 import { insertEvents, unitLabel } from "./domain/events";
 import { runMockupRules, runTimeRules } from "./domain/rules";
+import { fillCodesFromPo } from "./domain/skucodes";
 import { STEPS, TEAM_LABEL } from "./domain/steps";
 import { loadViews } from "./domain/view";
 import { maybeRefreshFactory } from "./domain/factory";
@@ -157,6 +158,9 @@ async function handleCron(path: string, env: Env): Promise<Response> {
     console.log(`[docs] rotina ${JSON.stringify(r)}`);
     // Lista de SKUs das POs (.xlsx) que o FileMaker deixa na pasta do pedido.
     const po = await refreshPoLists(env.DB, env).catch((e) => ({ erro: (e as Error).message.slice(0, 200) }));
+    // PO nova ou trocada: completa o código dos itens da planilha que estão sem a Chave.
+    const codigos = await fillCodesFromPo(env.DB).catch((e) => ({ erro: (e as Error).message.slice(0, 200) }));
+    console.log(`[po] códigos da PO nos itens ${JSON.stringify(codigos)}`);
     console.log(`[po] rotina ${JSON.stringify(po)}`);
     return json({ ...r, po });
   }

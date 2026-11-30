@@ -96,6 +96,10 @@ export interface ItemView {
   goproduct_img?: string | null;
   /** Item que veio da lista de SKUs (PO do FileMaker ou lista temporária), antes dos itens da planilha. */
   origin?: string;
+  /** A coluna Chave da planilha de importação não traz o código deste item. */
+  code_missing_in_sheet?: boolean;
+  /** De onde veio o código quando a planilha não traz: da PO do pedido ou pelo nome (outra linha da planilha ou GoProduct). */
+  code_from?: "po" | "nome";
 }
 
 export type ItemKind = "fci" | "industrializacao" | "mockups" | "cadastro" | "wms" | "lancado";

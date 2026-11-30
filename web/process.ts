@@ -684,7 +684,11 @@ function ItemsTable({ items, canInd, onCheck, onMark }: {
       <tbody>
         ${shown.map(
           (i) => html`<tr>
-            <td class="mono">${i.code ?? html`<span class="faint" data-tip="Sem código na planilha nem no GoProduct">—</span>`}</td>
+            <td class="mono">${i.code
+              ? i.code_missing_in_sheet
+                ? html`<span class="code-nosheet" data-tip=${`${i.code_from === "po" ? "Código da PO do pedido" : "Código achado pelo nome do produto"}: a coluna Chave da planilha de importação está vazia`}>${i.code}<span class="code-warn">!</span></span>`
+                : i.code
+              : html`<span class="faint" data-tip="Sem código: a coluna Chave da planilha de importação está vazia e o código não está na PO nem no GoProduct">—</span>`}</td>
             <td><div class="prod-cell">
               ${i.goproduct_img
                 ? html`<img class="prod-thumb" src=${i.goproduct_img} alt="" loading="lazy" onError=${(e: any) => (e.currentTarget.style.visibility = "hidden")} />`
@@ -1224,7 +1228,7 @@ function UnitPage({ data, u, me, reload }: { data: { order: OrderView; events: E
       <div class="steps-grid">${["filmagem", "estampas", "marketing"].map(card)}</div>
     </div>
 
-    <div class="section card">
+    <div class="section card" id="step-itens">
       <div class="row"><h2 style=${{ margin: 0 }}>Itens${n > 1 ? " deste frete" : ""}</h2><span class="spacer"></span>
         <span class="small faint legend-cells"><span class="cell-ico done"><${Icon} name="checkCircle" /></span> concluído <span class="cell-ico doing"><${Pie} pct=${0.6} /></span> em andamento <span class="cell-ico todo"><${Icon} name="clock" /></span> aguardando · clique para marcar</span></div>
       ${u.items.some((i) => i.origin) && html`<p class="small faint" style=${{ margin: "4px 0 6px" }}>Itens da lista de SKUs (${u.items[0].origin}). Quando a planilha trouxer os itens do pedido, ela passa a valer.</p>`}

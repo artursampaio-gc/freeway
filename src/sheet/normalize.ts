@@ -365,7 +365,8 @@ export function normalize(tabs: Record<string, Grid>): Normalized {
   return out;
 }
 
-const SKU_CODE = /^[A-Z]{2}\d{6}$/;
+/** Código de SKU (IPN do GoProduct = código WMS): duas letras e seis números, ex.: UV517006. */
+export const SKU_CODE = /^[A-Z]{2}\d{6}$/;
 let goproductIndex: Map<string, string> | null = null;
 
 function goproduct(): Map<string, string> {

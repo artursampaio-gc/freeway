@@ -3,6 +3,7 @@ import { all, nowIso, one, run, todayBR, upsertJson } from "../db/q";
 import { fmtDate, PRODUCTION_STATUS_LABEL, SHIPMENT_STATUS_LABEL } from "../shared/labels";
 import { insertEvents, unitLabel, type NewEvent } from "../domain/events";
 import { notifyForEvents } from "../domain/rules";
+import { fillCodesFromPo } from "../domain/skucodes";
 import { normalize, type Issue } from "./normalize";
 import type { Grid } from "./xlsx";
 
@@ -248,6 +249,8 @@ export async function ingestSheet(db: DB, tabs: Record<string, Grid>, source: st
     result.changed[label] = changed.length;
     result.removed[label] = await markRemoved(db, table, "id", rows.map((r) => r.id));
   }
+  // Itens sem código na planilha (Chave vazia): o código da PO do pedido, quando a descrição casa.
+  result.changed.codigos_da_po = Object.values(await fillCodesFromPo(db)).reduce((a, n) => a + n, 0);
 
   await insertEvents(db, events);
   result.events = events.length;

@@ -5,6 +5,7 @@ import type { AiInsight, DevInfoView, FiscalNoteView, Health, HoldView, Situacao
 import type { FactoryPart } from "./factory";
 import { sampleTracking } from "../integrations/monday";
 import { GOPRODUCT_SKUS } from "../data/goproduct-skus";
+import { SKU_CODE } from "../sheet/normalize";
 import { STEP_BY_KEY, STEPS, TEAM_LABEL, type StepDef } from "./steps";
 import { dueText, step, trackingDelivered, trackingText, withDue } from "./stepkit";
 import { buildSkuList, DEV_EDITABLE, DEV_KEYS, devInfosByCode, devSteps, goproductByCode, type SkuDbRow } from "./dev";
@@ -246,6 +247,29 @@ function marketing(ctx: Ctx, u: Unit, film: StepView): StepView {
 
 // ---------- Etapas de cada pedido acompanhado (antes de embarcar ou um frete) ----------
 
+/** Item da planilha sem código na coluna Chave: de onde o Freeway tirou o código (PO do pedido ou nome). */
+function codeInfo(ctx: Ctx, i: Record<string, any>): Pick<ItemView, "code_missing_in_sheet" | "code_from"> {
+  const k = (i.sku_key as string | null)?.trim();
+  if (k && SKU_CODE.test(k)) return {};
+  const code = (i.sku_code as string | null)?.trim().toUpperCase();
+  if (!code) return { code_missing_in_sheet: true };
+  const fromPo = ctx.skus.source === "po" && ctx.skus.rows.some((r) => r.code?.trim().toUpperCase() === code);
+  return { code_missing_in_sheet: true, code_from: fromPo ? "po" : "nome" };
+}
+
+/** Próximo passo para o time de Importação quando itens da planilha estão sem código na coluna Chave. */
+function missingCodeSteps(ctx: Ctx, u: Unit, items: ItemView[]): NextStep[] {
+  const miss = items.filter((i) => !i.origin && i.code_missing_in_sheet);
+  if (!miss.length) return [];
+  const n = miss.length;
+  const none = miss.filter((i) => !i.code).length;
+  const what = n === 1 ? `de ${miss[0].name ?? miss[0].item_supplier ?? "1 item"}` : `de ${n} itens`;
+  const extra = none
+    ? ` · ${none === n ? (n === 1 ? "ele segue" : "eles seguem") : `${none} ${none === 1 ? "segue" : "seguem"}`} sem código no Freeway`
+    : miss.every((i) => i.code_from === "po") ? " · enquanto isso, o Freeway usa o código da PO" : "";
+  return [nextStep(ctx, refOf(u), { step_key: "itens", label: `Preencher na planilha de importação o código do SKU (coluna Chave) ${what}${extra}`, team: "importacao" })];
+}
+
 function logistics(ctx: Ctx, u: Unit): { steps: Record<string, StepView>; items: ItemView[] } {
   const isBBI = ctx.order.kind === "BBI";
   const indDef = STEP_BY_KEY.industrializacao;
@@ -260,7 +284,7 @@ function logistics(ctx: Ctx, u: Unit): { steps: Record<string, StepView>; items:
       // Sem itens na planilha ainda: os SKUs da lista (PO do FileMaker ou lista temporária) entram como itens.
       items: ctx.orderItems.length
         ? ctx.orderItems.map((i) => ({
-            id: i.id, item_supplier: i.item_supplier, name: i.sku, code: i.sku_code, qty: i.qty, shipped_qty: i.shipped_qty, pending_qty: i.pending_qty,
+            id: i.id, item_supplier: i.item_supplier, name: i.sku, code: i.sku_code, qty: i.qty, shipped_qty: i.shipped_qty, pending_qty: i.pending_qty, ...codeInfo(ctx, i),
           }))
         : ctx.skus.rows.map((r, n) => ({
             id: `sku:${r.id ?? `${ctx.order.process_code}:${r.code ?? n}`}`, item_supplier: null, name: r.name, code: r.code, qty: r.qty, origin: ctx.skus.source_label,
@@ -315,7 +339,7 @@ function logistics(ctx: Ctx, u: Unit): { steps: Record<string, StepView>; items:
 
   const items: ItemView[] = (ctx.shipmentItems.get(u.unit) ?? []).map((i) => {
     const c = ctx.checks.get(i.id);
-    return { id: i.id, item_supplier: i.item_supplier, name: i.sku, code: i.sku_code, qty: i.qty, boxes: i.boxes, done_at: c?.done_at ?? null, done_by: c?.done_by ?? null, gdi: ctx.gdi.get(i.id) ?? null };
+    return { id: i.id, item_supplier: i.item_supplier, name: i.sku, code: i.sku_code, qty: i.qty, boxes: i.boxes, done_at: c?.done_at ?? null, done_by: c?.done_by ?? null, gdi: ctx.gdi.get(i.id) ?? null, ...codeInfo(ctx, i) };
   });
 
   let ind: StepView;
@@ -799,7 +823,7 @@ function buildUnit(ctx: Ctx, u: Unit, os: Record<string, StepView>): UnitView {
       u.total > 1
         ? u.s!.status === "entregue" ? null : ctx.ai?.embarques?.[u.display] ?? null
         : ctx.ai?.embarques?.[u.display] ?? ctx.ai?.resumo ?? null,
-    next_steps: launched || stopped ? [] : unitNextSteps(ctx, u, by),
+    next_steps: launched || stopped ? [] : [...unitNextSteps(ctx, u, by), ...missingCodeSteps(ctx, u, items)],
     watching: false,
   };
 }
@@ -892,8 +916,8 @@ export async function loadViews(db: DB, codes: string[], viewer?: string): Promi
   const [orders, shipments, sitems, oitems, states, watchers, insights, docFolders, sampleRows, titleRows] = await Promise.all([
     all(db, `SELECT * FROM orders WHERE process_code ${IN}`, p),
     all(db, `SELECT * FROM shipments WHERE removed_at IS NULL AND process_code ${IN} ORDER BY seq`, p),
-    all(db, `SELECT id, pi_number, process_code, item_supplier, sku, sku_code, qty, boxes FROM shipment_items WHERE removed_at IS NULL AND process_code ${IN} ORDER BY id`, p),
-    all(db, `SELECT id, process_code, item_supplier, sku, sku_code, qty, shipped_qty, pending_qty FROM order_items WHERE removed_at IS NULL AND process_code ${IN} ORDER BY id`, p),
+    all(db, `SELECT id, pi_number, process_code, item_supplier, sku, sku_key, sku_code, qty, boxes FROM shipment_items WHERE removed_at IS NULL AND process_code ${IN} ORDER BY id`, p),
+    all(db, `SELECT id, process_code, item_supplier, sku, sku_key, sku_code, qty, shipped_qty, pending_qty FROM order_items WHERE removed_at IS NULL AND process_code ${IN} ORDER BY id`, p),
     all(db, `SELECT scope, step_key, data FROM step_state WHERE scope ${IN} OR substr(scope, 1, 8) ${IN}`, [p[0], p[0]]),
     all(db, `SELECT process_code, user_email FROM watchers WHERE process_code ${IN} ORDER BY created_at`, p),
     all(db, `SELECT process_code, result, model, created_at FROM ai_insights WHERE result IS NOT NULL AND process_code ${IN}`, p),

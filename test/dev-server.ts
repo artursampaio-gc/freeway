@@ -85,6 +85,16 @@ if (xlsxPath) {
   const code = JSON.parse((await env.DB.query(`SELECT process_codes FROM sample_links WHERE item_id = 's1'`, [])).rows[0].process_codes)[0];
   await call("POST", `/api/process/${code}/watch`);
   console.log(`amostras de teste em ${code}`);
+  // GOC25007: um item sem código na planilha (Chave vazia) com o código na PO, para ver o "!" e o próximo passo.
+  {
+    const it = (await env.DB.query(`SELECT id, item_supplier FROM order_items WHERE process_code = 'GOC25007' AND item_supplier IS NOT NULL LIMIT 1`, [])).rows[0];
+    if (it) {
+      await env.DB.exec(`UPDATE order_items SET sku_key = NULL, sku_code = NULL WHERE id = ?`, [it.id]);
+      await env.DB.exec(`INSERT INTO sku_lists (scope, code, name, qty, source, created_by, created_at) VALUES ('GOC25007', 'ZZ123456', ?, 10, 'po', 'local', ?)`, [it.item_supplier, now]);
+      const { fillCodesFromPo } = await import("../src/domain/skucodes");
+      console.log(`códigos da PO: ${JSON.stringify(await fillCodesFromPo(env.DB))}`);
+    }
+  }
   // Zips de mockups no GoProduct para dois itens do 1º frete do BBI25205 (os outros ficam pendentes).
   const mk = (await env.DB.query(`SELECT DISTINCT sku_code FROM shipment_items WHERE process_code = 'BBI25205' AND sku_code IS NOT NULL AND pi_number = (SELECT MIN(pi_number) FROM shipment_items WHERE process_code = 'BBI25205') LIMIT 2`, [])).rows;
   for (const [k, r] of mk.entries()) {

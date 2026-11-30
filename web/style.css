@@ -231,6 +231,7 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .cell-ico.done { color: var(--done); }
 .cell-ico.todo { color: var(--late); }
 .cell-ico.doing { color: var(--accent); }
+.code-warn { color: var(--risk); font-weight: 700; margin-left: 3px; font-family: inherit; }
 .cell-file { display: inline-flex; align-items: center; gap: 2px; text-decoration: none; }
 .cell-ico.dl { color: var(--text-3); }
 .cell-ico.dl svg { width: 14px; height: 14px; }
