@@ -365,6 +365,11 @@ const MIGRATIONS: string[][] = [
     // Foto do produto enviada ao Slack (uma vez por imagem), para usar no cartão do aviso.
     `CREATE TABLE IF NOT EXISTS slack_images (key TEXT PRIMARY KEY, file_id TEXT NOT NULL, created_at TEXT NOT NULL)`,
   ],
+  [
+    // Zips de mockups anexados aos produtos no GoProduct (pk = id do anexo): confirmam os mockups e dão o link de download.
+    `CREATE TABLE IF NOT EXISTS goproduct_mockups (pk INTEGER PRIMARY KEY, part_pk INTEGER NOT NULL, filename TEXT NOT NULL, comment TEXT, size INTEGER, upload_date TEXT, file TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+    `CREATE INDEX IF NOT EXISTS goproduct_mockups_part ON goproduct_mockups (part_pk)`,
+  ],
 ];
 
 let migrated = false;

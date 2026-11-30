@@ -1,6 +1,6 @@
 import type { DB, Env } from "../env";
 import { all, nowIso, one, run, upsertJson } from "../db/q";
-import { GOPRODUCT_BASE, goproductConfigured, gpColors, gpImage, gpParts } from "../integrations/goproduct";
+import { GOPRODUCT_BASE, goproductConfigured, gpAttachments, gpColors, gpImage, gpOpenAttachment, gpParts } from "../integrations/goproduct";
 
 // Catálogo do GoProduct lido uma vez por dia: dá o link (pk) e a miniatura de cada produto pelo
 // IPN, que é o código WMS do item (UV503247). As miniaturas ficam guardadas no banco, porque o
@@ -95,4 +95,45 @@ export async function goproductTexture(db: DB, env: Env, pk: number): Promise<{ 
     pk, color.textura, img.type, ok ? toB64(img.bytes) : "", nowIso(),
   ]);
   return ok ? img : null;
+}
+
+// ---------- Mockups (zips anexados ao produto) ----------
+
+/** Zip anexado ao produto é o pacote de mockups quando o comentário ou o nome falam em mockup, ou quando não tem comentário. */
+export function isMockupZip(a: { filename: string; comment: string | null }): boolean {
+  if (!/\.zip$/i.test(a.filename)) return false;
+  return !a.comment || /mock\s*-?up/i.test(`${a.comment} ${a.filename}`);
+}
+
+/** Relê os anexos dos produtos e guarda os zips de mockups (só grava o que mudou). */
+export async function refreshGoProductMockups(db: DB, env: Env): Promise<Record<string, unknown>> {
+  if (!goproductConfigured(env)) return { skipped: "GOPRODUCT_TOKEN não configurado" };
+  const all_ = await gpAttachments(env);
+  const zips = all_.filter((a) => a.file && isMockupZip(a));
+  const prev = new Map((await all<Record<string, any>>(db, `SELECT pk, part_pk, filename, comment, size, upload_date, file FROM goproduct_mockups`)).map((r) => [r.pk as number, r]));
+  const now = nowIso();
+  const rows = zips.map((a) => ({ pk: a.pk, part_pk: a.part, filename: a.filename, comment: a.comment, size: a.size, upload_date: a.upload_date, file: a.file, updated_at: now }));
+  const sig = (r: Record<string, any>) => JSON.stringify([r.part_pk, r.filename, r.comment ?? null, r.size ?? null, r.upload_date ?? null, r.file]);
+  const changed = rows.filter((r) => !prev.has(r.pk) || sig(prev.get(r.pk)!) !== sig(r));
+  if (changed.length) await upsertJson(db, "goproduct_mockups", ["pk", "part_pk", "filename", "comment", "size", "upload_date", "file", "updated_at"], ["pk"], changed);
+  const keep = new Set(rows.map((r) => r.pk));
+  const gone = [...prev.keys()].filter((pk) => !keep.has(pk));
+  if (gone.length) await run(db, `DELETE FROM goproduct_mockups WHERE pk IN (SELECT value FROM json_each(?))`, [JSON.stringify(gone)]);
+  return { anexos: all_.length, mockups: rows.length, produtos: new Set(rows.map((r) => r.part_pk)).size, novos_ou_trocados: changed.length, removidos: gone.length };
+}
+
+/** Repassa o zip de mockups ao navegador (só anexos que o Freeway conhece como mockup). */
+export async function goproductMockupFile(db: DB, env: Env, pk: number): Promise<Response | null> {
+  const row = await one<{ filename: string; file: string; size: number | null }>(db, `SELECT filename, file, size FROM goproduct_mockups WHERE pk = ?`, [pk]);
+  if (!row || !goproductConfigured(env)) return null;
+  const res = await gpOpenAttachment(env, row.file);
+  const ascii = row.filename.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
+  const headers = new Headers({
+    "Content-Type": "application/zip",
+    "Content-Disposition": `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(row.filename)}`,
+    "Cache-Control": "private, max-age=3600",
+  });
+  const len = res.headers.get("Content-Length");
+  if (len) headers.set("Content-Length", len);
+  return new Response(res.body, { headers });
 }

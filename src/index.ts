@@ -5,11 +5,11 @@ import { HttpError, requireOrder, resolveUnit, runAction, setItemCheck, setItemM
 import { aiStatus, refreshAi } from "./domain/ai";
 import { aiConfigured } from "./integrations/aiproxy";
 import { insertEvents, unitLabel } from "./domain/events";
-import { runTimeRules } from "./domain/rules";
+import { runMockupRules, runTimeRules } from "./domain/rules";
 import { STEPS, TEAM_LABEL } from "./domain/steps";
 import { loadViews } from "./domain/view";
 import { maybeRefreshFactory } from "./domain/factory";
-import { goproductTexture, goproductThumb, maybeRefreshColors, refreshGoProduct, refreshGoProductColors } from "./domain/goproduct";
+import { goproductMockupFile, goproductTexture, goproductThumb, maybeRefreshColors, refreshGoProduct, refreshGoProductColors, refreshGoProductMockups } from "./domain/goproduct";
 import { fedexConfigured, refreshFedex, testFedex } from "./integrations/fedex";
 import { checkFiscalAccess, fiscalAccess, maybeCheckFiscal, refreshFiscalNotes } from "./integrations/fiscal";
 import { mondayConfigured } from "./integrations/monday";
@@ -122,6 +122,7 @@ async function handleCron(path: string, env: Env): Promise<Response> {
   if (path === "/cron/goproduct") {
     const r = await refreshGoProduct(env.DB, env);
     r.cores_catalogo = await refreshGoProductColors(env.DB, env).catch((e) => ({ erro: (e as Error).message.slice(0, 200) }));
+    r.mockups = await refreshGoProductMockups(env.DB, env).catch((e) => ({ erro: (e as Error).message.slice(0, 200) }));
     // Confere se o token também abre as imagens (elas exigem login no GoProduct).
     const sample = await one<{ pk: number }>(env.DB, `SELECT pk FROM goproduct_parts WHERE thumbnail IS NOT NULL ORDER BY pk LIMIT 1`);
     if (sample) r.teste_imagem = await goproductThumb(env.DB, env, sample.pk).then((x) => (x ? `${x.type} ${x.bytes.length} B` : "sem imagem")).catch((e) => (e as Error).message);
@@ -142,7 +143,14 @@ async function handleCron(path: string, env: Env): Promise<Response> {
     // Catálogo de cores do GoProduct (pantones e texturas), a cada 12 h.
     const cores = await maybeRefreshColors(env.DB, env).catch((e) => ({ erro: (e as Error).message.slice(0, 200) }));
     if (cores) console.log(`[goproduct] catálogo de cores ${JSON.stringify(cores)}`);
-    return json({ ...r, waitlist, cores });
+    // Zips de mockups anexados aos produtos no GoProduct (vão sendo anexados aos poucos).
+    const mockups = await refreshGoProductMockups(env.DB, env).catch((e) => ({ erro: (e as Error).message.slice(0, 200) }));
+    console.log(`[goproduct] mockups ${JSON.stringify(mockups)}`);
+    if ((mockups as { novos_ou_trocados?: number }).novos_ou_trocados) {
+      const avisos = await runMockupRules(env.DB).catch((e) => ({ erro: (e as Error).message.slice(0, 200) }));
+      console.log(`[goproduct] avisos de mockups ${JSON.stringify(avisos)}`);
+    }
+    return json({ ...r, waitlist, cores, mockups });
   }
   if (path === "/cron/documentacao") {
     const r = await refreshDocs(env.DB, env);
@@ -240,6 +248,16 @@ async function api(request: Request, env: Env, user: string, path: string): Prom
     });
     if (!img) return new Response("sem imagem", { status: 404, headers: { "Cache-Control": "private, max-age=3600" } });
     return new Response(img.bytes as unknown as BodyInit, { headers: { "Content-Type": img.type, "Cache-Control": "private, max-age=86400" } });
+  }
+
+  // Zip de mockups anexado ao produto no GoProduct, repassado com o token (o GoProduct só entrega arquivo com login).
+  if ((m = path.match(/^\/api\/goproduct\/mockup\/(\d+)$/)) && method === "GET") {
+    const file = await goproductMockupFile(db, env, Number(m[1])).catch((e) => {
+      console.log(`[goproduct] mockup ${m![1]}: ${(e as Error).message}`);
+      return null;
+    });
+    if (!file) return new Response("Zip de mockups não encontrado no GoProduct", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+    return file;
   }
 
   // Textura de uma cor do GoProduct (guardada no banco; o GoProduct só entrega imagem com login).

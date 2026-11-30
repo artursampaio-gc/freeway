@@ -231,6 +231,13 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .cell-ico.done { color: var(--done); }
 .cell-ico.todo { color: var(--late); }
 .cell-ico.doing { color: var(--accent); }
+.cell-file { display: inline-flex; align-items: center; gap: 2px; text-decoration: none; }
+.cell-ico.dl { color: var(--text-3); }
+.cell-ico.dl svg { width: 14px; height: 14px; }
+.cell-file:hover .cell-ico.dl { color: var(--accent); }
+.mockup-files { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.mockup-files a { display: inline-flex; align-items: center; gap: 6px; word-break: break-all; }
+.mockup-files a svg { width: 14px; height: 14px; flex: none; }
 .pie-bg { fill: none; stroke: var(--border-strong); stroke-width: 3; }
 .pie-fg { fill: none; stroke: currentColor; stroke-width: 3; }
 .legend-cells { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }

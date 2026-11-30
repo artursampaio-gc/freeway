@@ -64,6 +64,8 @@ interface Ctx {
   factory: Map<string, FactoryRow>;
   /** Catálogo do GoProduct pelo IPN (código WMS): pk e se tem miniatura. */
   goproduct: Map<string, { pk: number; thumb: boolean }>;
+  /** Zips de mockups anexados no GoProduct, pelo pk do produto (o mais recente primeiro). */
+  mockups: Map<number, MockupRow[]>;
   state: Map<string, Record<string, any>>;
   watchers: string[];
   ai: AiInsight | null;
@@ -357,11 +359,12 @@ function isClosed(d: Record<string, any>): boolean {
   return !!(d.done_at || d.na);
 }
 
-function manualStep(ctx: Ctx, u: Unit, def: StepDef): StepView {
+/** afterClosed: a etapa anterior já está fechada (quando ela também conclui sozinha, como os mockups pelo GoProduct). */
+function manualStep(ctx: Ctx, u: Unit, def: StepDef, afterClosed?: boolean): StepView {
   const { d, inherited } = stateOf(ctx, u, def.key);
   if (d.na) return step(def, "na", 0, "Não se aplica", { data: d, inherited });
   if (d.done_at) return step(def, "done", 1, `Concluído em ${fmtDate(d.done_at, true)}`, { data: d, inherited, source: "manual" });
-  if (def.after && !isClosed(stateOf(ctx, u, def.after).d)) {
+  if (def.after && !(afterClosed ?? isClosed(stateOf(ctx, u, def.after).d))) {
     return step(def, "todo", 0, `Aguardando ${STEP_BY_KEY[def.after].label.toLowerCase()}`, { data: d, inherited });
   }
   const status = withDue(d.started_at || def.after ? "doing" : "todo", d.due, ctx.today);
@@ -568,7 +571,32 @@ function unitNextSteps(ctx: Ctx, u: Unit, by: Record<string, StepView>): NextSte
 }
 
 // Frentes por item e a etapa do frete que vale para todos os itens quando concluída.
-const ITEM_STEPS: Record<Exclude<ItemKind, "industrializacao">, string> = { fci: "fci", cadastro: "cadastro_site", wms: "cadastro_wms", lancado: "lancamento" };
+const ITEM_STEPS: Record<Exclude<ItemKind, "industrializacao">, string> = { fci: "fci", mockups: "mockups", cadastro: "cadastro_site", wms: "cadastro_wms", lancado: "lancamento" };
+
+interface MockupRow { pk: number; filename: string; size: number | null; upload_date: string | null }
+
+/** Zips de mockups do produto do item no GoProduct (pelo código WMS = IPN). */
+function mockupsOf(ctx: Ctx, code: string | null): MockupRow[] {
+  if (!code) return [];
+  const c = code.trim().toUpperCase();
+  const pk = ctx.goproduct.get(c)?.pk ?? goproductPk().get(c);
+  return pk ? ctx.mockups.get(pk) ?? [] : [];
+}
+
+const fmtMb = (b: number | null) => (b == null ? "" : `${(b / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB`);
+
+/** Célula de mockups com o zip do GoProduct; null quando o produto ainda não tem zip. */
+function mockupCell(files: MockupRow[]): ItemCell | null {
+  if (!files.length) return null;
+  const f = files[0];
+  const info = [fmtMb(f.size), f.upload_date ? `anexado em ${fmtDate(f.upload_date, true)}` : ""].filter(Boolean).join(", ");
+  const more = files.length > 1 ? ` · ${files.length} zips no cadastro, este é o mais recente` : "";
+  return {
+    state: "done",
+    detail: `Mockups no GoProduct: ${f.filename}${info ? ` (${info})` : ""}${more}`,
+    files: files.map((x) => ({ name: x.filename, href: `/api/goproduct/mockup/${x.pk}`, size: x.size, date: x.upload_date })),
+  };
+}
 
 /**
  * Situação de cada item (SKU) em cada frente, para a lista de produtos:
@@ -646,15 +674,17 @@ function withItemStatus(ctx: Ctx, u: Unit, items: ItemView[], by: Record<string,
     for (const [kind, stepKey] of Object.entries(ITEM_STEPS) as [Exclude<ItemKind, "industrializacao">, string][]) {
       const m = marked(i.id, kind);
       const st = by[stepKey];
-      const share = items.length ? items.filter((x) => marked(x.id, kind)).length / items.length : 0;
+      const share = items.length ? items.filter((x) => marked(x.id, kind) || (kind === "mockups" && mockupsOf(ctx, x.code).length > 0)).length / items.length : 0;
       const s = sig.get(i.id);
       const auto = kind === "cadastro" || kind === "lancado" ? siteCell(kind, s, arrived, st) : null;
-      if (m) cells[kind] = { state: "done", marked: true, detail: `Marcado em ${fmtDate(m.done_at, true)}${m.done_by ? ` · ${m.done_by}` : ""}` };
+      const zip = kind === "mockups" ? mockupCell(mockupsOf(ctx, i.code)) : null;
+      if (zip) cells[kind] = zip;
+      else if (m) cells[kind] = { state: "done", marked: true, detail: `Marcado em ${fmtDate(m.done_at, true)}${m.done_by ? ` · ${m.done_by}` : ""}` };
       else if (kind === "wms" && info) cells[kind] = { state: "done", detail: `Cadastrado no WMS (${i.code} e variações, pela planilha de produtos)` };
       else if (auto) cells[kind] = auto;
       else if (st?.status === "na") cells[kind] = { state: "na", detail: "Não se aplica" };
       else if (st?.status === "done") cells[kind] = { state: "done", detail: `${st.label} concluído para o frete` };
-      else if (st && st.status !== "todo") cells[kind] = { state: "doing", pct: share, detail: `${st.label} em andamento · ${Math.round(share * 100)}% dos itens marcados` };
+      else if (st && st.status !== "todo") cells[kind] = { state: "doing", pct: share, detail: `${st.label} em andamento · ${Math.round(share * 100)}% dos itens ${kind === "mockups" ? "com mockups (ainda sem zip no GoProduct)" : "marcados"}` };
       else cells[kind] = { state: "todo", detail: st?.detail?.startsWith("Aguardando") ? st.detail : `${st?.label ?? kind}: aguardando` };
     }
     i.status = cells;
@@ -677,7 +707,10 @@ function buildUnit(ctx: Ctx, u: Unit, os: Record<string, StepView>): UnitView {
   for (const k of DEV_KEYS) by[k] = os[k];
   by.alinhamento = os.alinhamento;
   by.fci = fci(ctx, u);
-  for (const key of ["mockups", "cadastro_site", "cadastro_wms"]) by[key] = manualStep(ctx, u, STEP_BY_KEY[key]);
+  // Mockups: o zip anexado ao produto no GoProduct (ou o item marcado à mão); todos os itens = etapa concluída.
+  by.mockups = coverageStep("mockups", items, manualStep(ctx, u, STEP_BY_KEY.mockups), (i) => ctx.marks.has(`${i.id}#mockups`) || mockupsOf(ctx, i.code).length > 0, ["com mockups", "com mockups"], "goproduct");
+  const mockupsOk = by.mockups.status === "done" || by.mockups.status === "na";
+  for (const key of ["cadastro_site", "cadastro_wms"]) by[key] = manualStep(ctx, u, STEP_BY_KEY[key], mockupsOk);
   // Site: cada item cadastrado (slug na fábrica ou na planilha de produtos), no WMS (de-para) e no ar.
   const alinhamentoOk = by.alinhamento.status === "done" || by.alinhamento.status === "na";
   const sig = new Map(items.map((i) => [i.id, siteSignal(ctx, i, alinhamentoOk)]));
@@ -932,6 +965,17 @@ export async function loadViews(db: DB, codes: string[], viewer?: string): Promi
   const gpRows = gpLookup.length ? await all(db, `SELECT pk, ipn, thumbnail FROM goproduct_parts WHERE ipn IN (SELECT value FROM json_each(?)) ORDER BY pk`, [JSON.stringify(gpLookup)]) : [];
   const gpMap = new Map<string, { pk: number; thumb: boolean }>();
   for (const r of gpRows) if (!gpMap.has(r.ipn)) gpMap.set(r.ipn as string, { pk: r.pk as number, thumb: !!r.thumbnail });
+  // Zips de mockups dos produtos dos itens (pelo catálogo lido ou pela cópia fixa dos IPNs).
+  const gpPks = [...new Set([...gpMap.values()].map((g) => g.pk).concat(gpLookup.map((c) => goproductPk().get(c)).filter((pk): pk is number => !!pk)))];
+  const mockupMap = new Map<number, MockupRow[]>();
+  if (gpPks.length) {
+    const rows = await all(db, `SELECT pk, part_pk, filename, size, upload_date FROM goproduct_mockups WHERE part_pk IN (SELECT value FROM json_each(?)) ORDER BY upload_date DESC, pk DESC`, [JSON.stringify(gpPks)]);
+    for (const r of rows) {
+      const list = mockupMap.get(r.part_pk as number) ?? [];
+      list.push({ pk: r.pk as number, filename: r.filename as string, size: (r.size as number) ?? null, upload_date: (r.upload_date as string) ?? null });
+      mockupMap.set(r.part_pk as number, list);
+    }
+  }
   const skuGp = await goproductByCode(db, [...skuRows.map((r) => r.code ?? ""), ...gpCodes]);
   const palette = await loadPalette(db);
   // Marcas dos itens que vêm da lista de SKUs ("sku:<id>"), antes dos itens da planilha.
@@ -985,6 +1029,7 @@ export async function loadViews(db: DB, codes: string[], viewer?: string): Promi
       products: productMap,
       factory: factoryMap,
       goproduct: gpMap,
+      mockups: mockupMap,
       state,
       watchers: w,
       ai: aiBy.get(code) ?? null,

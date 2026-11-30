@@ -546,6 +546,23 @@ function StepCard({ unit, orderCode, freights, s, reload, children }: { unit: st
   </div>`;
 }
 
+/** Zips de mockups anexados no GoProduct aos produtos do frete, um link por arquivo (sem repetir). */
+function MockupFiles({ items }: { items: ItemView[] }) {
+  const seen = new Set<string>();
+  const files: { name: string; href: string; size: number | null; who: string }[] = [];
+  for (const i of items) {
+    const f = i.status?.mockups?.files?.[0];
+    if (!f || seen.has(f.href)) continue;
+    seen.add(f.href);
+    files.push({ ...f, who: i.code ?? i.name ?? "" });
+  }
+  if (!files.length) return null;
+  const mb = (b: number | null) => (b == null ? "" : ` · ${(b / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB`);
+  return html`<div class="mockup-files">
+    ${files.map((f) => html`<a class="small with-icon" href=${f.href} download=${f.name} data-tip=${`Baixar o zip de mockups de ${f.who} (anexo do GoProduct)`}><${Icon} name="download" />${f.name}<span class="faint">${mb(f.size)}</span></a>`)}
+  </div>`;
+}
+
 /** Cartão só de leitura (dados que vêm da planilha). */
 function InfoCard({ s, children }: { s: StepView; children?: ComponentChildren }) {
   return html`<div id=${`step-${s.key}`} class=${`step-card st-border-${s.status}`}>
@@ -600,6 +617,7 @@ function Pie({ pct }: { pct: number }) {
 const CELL_COLS: { kind: ItemKind; label: string }[] = [
   { kind: "fci", label: "FCI" },
   { kind: "industrializacao", label: "Industrialização" },
+  { kind: "mockups", label: "Mockups" },
   { kind: "cadastro", label: "Cadastro" },
   { kind: "wms", label: "WMS" },
   { kind: "lancado", label: "Lançado no site" },
@@ -608,6 +626,12 @@ const CELL_COLS: { kind: ItemKind; label: string }[] = [
 /** Célula da lista de produtos: check verde (concluído), pizza com o % (em andamento) ou relógio vermelho (aguardando). */
 function StatusCell({ cell, onClick, actionTip }: { cell?: ItemCell; onClick?: () => void; actionTip?: string }) {
   if (!cell || cell.state === "na") return html`<span class="faint" data-tip=${cell?.detail}>—</span>`;
+  // Com arquivo (zip de mockups no GoProduct), a célula baixa o arquivo.
+  const file = cell.files?.[0];
+  if (file) {
+    const tip = `${cell.detail} · clique para baixar o zip`;
+    return html`<a class="cell-btn cell-file" href=${file.href} download=${file.name} aria-label=${tip} data-tip=${tip}><span class="cell-ico done"><${Icon} name="checkCircle" /></span><span class="cell-ico dl"><${Icon} name="download" /></span></a>`;
+  }
   const icon =
     cell.state === "done"
       ? html`<span class="cell-ico done"><${Icon} name="checkCircle" /></span>`
@@ -1189,7 +1213,10 @@ function UnitPage({ data, u, me, reload }: { data: { order: OrderView; events: E
 
     <div class="section">
       <div class="section-title"><h2>Site</h2></div>
-      <div class="steps-grid">${["mockups", "cadastro_site", "cadastro_wms", "lancamento"].map(card)}</div>
+      <div class="steps-grid">
+        <${StepCard} unit=${u.unit} orderCode=${o.process_code} freights=${n} s=${by.mockups} reload=${reload}><${MockupFiles} items=${u.items} /></${StepCard}>
+        ${["cadastro_site", "cadastro_wms", "lancamento"].map(card)}
+      </div>
     </div>
 
     <div class="section">

@@ -1,7 +1,7 @@
 import type { DB } from "../env";
 import { all, todayBR } from "../db/q";
 import { daysBetween, displayPi, fmtDate, SHIPMENT_STATUS_LABEL } from "../shared/labels";
-import type { StepView } from "../shared/types";
+import type { OrderView, StepView } from "../shared/types";
 import type { NewEvent } from "./events";
 import { deliver, type NotificationSpec } from "./notify";
 import { STEP_BY_KEY } from "./steps";
@@ -129,6 +129,28 @@ export function businessDays(from: string, to: string): number {
   return n;
 }
 
+/** Mockups concluídos sozinhos (zips no GoProduct para todos os itens): o mesmo aviso de quando alguém conclui à mão. */
+function mockupSpecs(v: OrderView): NotificationSpec[] {
+  if (v.hold || v.po_status === "Cancelada") return [];
+  const out: NotificationSpec[] = [];
+  for (const u of v.units) {
+    if (u.finalized) continue;
+    const s = u.steps.find((x) => x.key === "mockups");
+    if (s?.status !== "done" || s.source !== "goproduct") continue;
+    out.push({
+      nkey: `mockups:${u.unit}`, process_code: v.process_code, pi_number: u.pi_number, step_key: "mockups", kind: "mockups_concluidos", teams: ["ecommerce"],
+      title: `${u.display}: mockups prontos`, body: "Os zips de mockups estão no GoProduct. Cadastrar o produto no site e no WMS.",
+    });
+  }
+  return out;
+}
+
+/** Depois de chegarem zips novos no GoProduct: avisa os pedidos observados cujos mockups ficaram completos. */
+export async function runMockupRules(db: DB): Promise<number> {
+  const list = (await all<{ process_code: string }>(db, `SELECT DISTINCT process_code FROM watchers`)).map((r) => r.process_code);
+  return deliver(db, (await loadViews(db, list)).flatMap(mockupSpecs));
+}
+
 /**
  * Regras de prazo (D-5 da produção, prazos estourando). Rodam no cron diário
  * e logo depois de cada alteração manual no pedido.
@@ -166,6 +188,7 @@ export async function runTimeRules(db: DB, codes?: string[]): Promise<number> {
     if (al && al.status !== "na" && al.status !== "done" && v.units.some((u) => u.shipment?.sefaz_at)) {
       specs.push({ nkey: `alinhamento_sefaz:${code}`, process_code: code, step_key: "alinhamento", kind: "risco", title: `${code}: embarque desembaraçado antes do alinhamento de matriz`, body: al.detail });
     }
+    specs.push(...mockupSpecs(v));
   }
   return deliver(db, specs);
 }

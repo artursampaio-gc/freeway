@@ -98,7 +98,7 @@ export interface ItemView {
   origin?: string;
 }
 
-export type ItemKind = "fci" | "industrializacao" | "cadastro" | "wms" | "lancado";
+export type ItemKind = "fci" | "industrializacao" | "mockups" | "cadastro" | "wms" | "lancado";
 
 export interface ItemCell {
   state: "done" | "doing" | "todo" | "na";
@@ -107,6 +107,8 @@ export interface ItemCell {
   detail: string;
   /** Marcado à mão neste item (pode desmarcar). */
   marked?: boolean;
+  /** Arquivos para baixar (zips de mockups anexados ao produto no GoProduct), o mais recente primeiro. */
+  files?: { name: string; href: string; size: number | null; date: string | null }[];
 }
 
 export interface ShipmentInfo {

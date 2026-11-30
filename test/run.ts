@@ -538,10 +538,17 @@ console.log(`Produtos: ${JSON.stringify(pr)} · TX221004 Itapeva ${moove.stock.i
   // GoProduct: catálogo pelo token (link e miniatura pelo IPN = código WMS); a miniatura fica no banco.
   const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
   let imgCalls = 0;
+  const zipBytes = new Uint8Array([80, 75, 3, 4, 9, 9]);
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input instanceof Request ? input.url : input));
     if (url.host !== "goproduct.gogroupbr.com") return realFetch(input, init);
     assert.equal(new Headers(init?.headers).get("Authorization"), "Token gp-teste");
+    if (url.pathname === "/api/attachment/") {
+      assert.equal(url.searchParams.get("model_type"), "part");
+      const a = (pk: number, part: number, name: string, comment: string) => ({ pk, model_type: "part", model_id: part, attachment: `/media/attachments/part/${part}/${name}`, filename: name, comment, file_size: 6, upload_date: "2026-11-26" });
+      return new Response(JSON.stringify({ count: 3, next: null, results: [a(34, 501, "Cloud_Azul_-_iPhone_17_Pro-18_Pro.zip", "Mockups"), a(33, 501, "cloud_-_ip18.stp", "STP"), a(35, 502, "ficha.zip", "Ficha técnica")] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (url.pathname.startsWith("/media/attachments/")) return new Response(zipBytes, { status: 200, headers: { "Content-Type": "application/zip", "Content-Length": String(zipBytes.length) } });
     if (url.pathname === "/api/part/") {
       return new Response(JSON.stringify({ count: 2, next: null, results: [
         { pk: 501, IPN: codes[1], name: "Produto teste", thumbnail: "/media/part_images/t.thumbnail.png", image: "/media/part_images/t.png", active: true },
@@ -560,6 +567,49 @@ console.log(`Produtos: ${JSON.stringify(pr)} · TX221004 Itapeva ${moove.stock.i
   const t1 = await goproductThumb(env.DB, genvGp, 501);
   const t2 = await goproductThumb(env.DB, genvGp, 501);
   assert.deepEqual([t1?.type, [...(t2?.bytes ?? [])], imgCalls], ["image/png", [...png], 1], "baixa uma vez e serve do banco");
+
+  // Mockups: o zip anexado ao produto no GoProduct confirma os mockups do item e dá o link para baixar.
+  const { refreshGoProductMockups } = await import("../src/domain/goproduct");
+  const mr = await refreshGoProductMockups(env.DB, genvGp);
+  assert.deepEqual([mr.anexos, mr.mockups, mr.novos_ou_trocados], [3, 1, 1], "só o zip de mockups (o .stp e a ficha ficam de fora)");
+  assert.equal((await refreshGoProductMockups(env.DB, genvGp)).novos_ou_trocados, 0, "sem mudança no GoProduct, nada é regravado");
+  // O pedido de teste tem os mockups concluídos à mão (herdado): o frete passa a ter o próprio estado, em aberto.
+  await call("PATCH", `/api/unit/${fu.unit}/step/mockups`, { body: { done_at: null } });
+  let mu = await unitNow();
+  const mItem = mu.items.find((i: any) => String(i.code).toUpperCase() === codes[1]);
+  assert.equal(mItem.status.mockups.state, "done", mItem.status.mockups.detail);
+  assert.equal(mItem.status.mockups.files[0].href, "/api/goproduct/mockup/34");
+  assert.ok(mItem.status.mockups.detail.startsWith("Mockups no GoProduct: Cloud_Azul_-_iPhone_17_Pro-18_Pro.zip"), mItem.status.mockups.detail);
+  assert.ok(mu.items.find((i: any) => String(i.code).toUpperCase() === codes[0]).status.mockups.state !== "done", "item sem zip continua pendente");
+  assert.ok(stepOf(mu, "mockups").detail.startsWith(`1 de ${codes.length} itens com mockups`), stepOf(mu, "mockups").detail);
+  // O zip passa pelo Freeway com o token; só anexos que são mockups.
+  const dl = await worker.fetch(new Request("https://abc12345.devgogroup.com/api/goproduct/mockup/34", { headers: { "x-godeploy-user-email": ME } }), genvGp);
+  assert.deepEqual([dl.status, dl.headers.get("Content-Type"), dl.headers.get("Content-Length")], [200, "application/zip", "6"]);
+  assert.ok(dl.headers.get("Content-Disposition")?.includes('filename="Cloud_Azul_-_iPhone_17_Pro-18_Pro.zip"'), dl.headers.get("Content-Disposition") ?? "");
+  assert.deepEqual([...new Uint8Array(await dl.arrayBuffer())], [...zipBytes]);
+  const dl2 = await worker.fetch(new Request("https://abc12345.devgogroup.com/api/goproduct/mockup/33", { headers: { "x-godeploy-user-email": ME } }), genvGp);
+  assert.equal(dl2.status, 404, "o .stp não é baixado por essa rota");
+  // Todos os itens com zip: a etapa conclui sozinha, libera os cadastros e avisa o e-commerce uma vez.
+  for (const [k, c] of codes.entries()) {
+    if (k === 1) continue;
+    await env.DB.exec(`INSERT INTO goproduct_parts (pk, ipn, name, active) VALUES (?, ?, 'teste', 1) ON CONFLICT(pk) DO NOTHING`, [9000 + k, c]);
+    await env.DB.exec(`INSERT INTO goproduct_mockups (pk, part_pk, filename, comment, size, upload_date, file, updated_at) VALUES (?, ?, ?, 'Mockups', 10, '2026-11-27', '/media/x.zip', '2026-11-27')`, [9000 + k, 9000 + k, `${c}.zip`]);
+  }
+  mu = await unitNow();
+  {
+    assert.deepEqual([stepOf(mu, "mockups").status, stepOf(mu, "mockups").source], ["done", "goproduct"], stepOf(mu, "mockups").detail);
+    assert.ok(!stepOf(mu, "cadastro_site").detail.startsWith("Aguardando mockups"), stepOf(mu, "cadastro_site").detail);
+    await env.DB.exec(`INSERT INTO watchers (process_code, user_email, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, [fCode, ME, new Date().toISOString()]);
+    const { runMockupRules } = await import("../src/domain/rules");
+    await runMockupRules(env.DB);
+    await runMockupRules(env.DB);
+    const nk = (await env.DB.query(`SELECT COUNT(*) AS n FROM notifications WHERE nkey = ?`, [`mockups:${fu.unit}`])).rows[0].n;
+    assert.equal(nk, 1, "um aviso de mockups prontos por frete");
+  }
+  await env.DB.exec(`DELETE FROM step_state WHERE scope = ? AND step_key = 'mockups'`, [fu.unit]);
+  await env.DB.exec(`DELETE FROM goproduct_mockups WHERE pk >= 9000`, []);
+  await env.DB.exec(`DELETE FROM goproduct_parts WHERE pk >= 9000`, []);
+  console.log(`Mockups: ${JSON.stringify(mr)} · ${stepOf(mu, "mockups").detail}`);
   globalThis.fetch = realFetch;
 }
 

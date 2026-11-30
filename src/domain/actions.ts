@@ -234,6 +234,7 @@ export async function runAction(db: DB, unit: string, action: string, user: stri
 const MARK_KINDS: Record<string, { label: string; step: string }> = {
   cadastro: { label: "cadastro no site", step: "cadastro_site" },
   fci: { label: "com FCI", step: "fci" },
+  mockups: { label: "com mockups", step: "mockups" },
   wms: { label: "cadastro no WMS", step: "cadastro_wms" },
   lancado: { label: "lançado no site", step: "lancamento" },
 };

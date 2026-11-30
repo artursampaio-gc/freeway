@@ -84,6 +84,77 @@ export async function gpParts(env: Env): Promise<GpPart[]> {
   return out;
 }
 
+export interface GpAttachment {
+  pk: number;
+  /** pk do produto a que o anexo pertence. */
+  part: number;
+  filename: string;
+  comment: string | null;
+  size: number | null;
+  upload_date: string | null;
+  /** Caminho (/media/...) ou URL do arquivo; vazio quando o anexo é só um link. */
+  file: string | null;
+}
+
+function attachmentRow(r: any, legacy: boolean): GpAttachment | null {
+  const part = Number(legacy ? r.part : String(r.model_type).toLowerCase() === "part" ? r.model_id : NaN);
+  if (!Number.isSafeInteger(part) || part <= 0 || !Number.isSafeInteger(Number(r.pk))) return null;
+  const file = typeof r.attachment === "string" && r.attachment ? r.attachment : null;
+  const fromPath = file ? decodeURIComponent(file.split("?")[0].split("/").pop() ?? "") : "";
+  const filename = (typeof r.filename === "string" && r.filename.trim() ? r.filename.trim().split("/").pop()! : fromPath) || "";
+  return {
+    pk: Number(r.pk), part, filename, file,
+    comment: typeof r.comment === "string" && r.comment.trim() ? r.comment.trim() : null,
+    size: Number.isSafeInteger(r.file_size) ? r.file_size : null,
+    upload_date: typeof r.upload_date === "string" ? r.upload_date.slice(0, 10) : null,
+  };
+}
+
+/**
+ * Todos os anexos de produtos, em páginas de 200. O InvenTree atual guarda os anexos numa tabela
+ * única (attachment/?model_type=part); o antigo, em part/attachment/. Tenta o atual e cai no antigo.
+ */
+export async function gpAttachments(env: Env): Promise<GpAttachment[]> {
+  for (const legacy of [false, true]) {
+    const out: GpAttachment[] = [];
+    let missing = false;
+    for (let offset = 0; offset < 50_000; offset += 200) {
+      const path = legacy ? `/api/part/attachment/?limit=200&offset=${offset}` : `/api/attachment/?model_type=part&limit=200&offset=${offset}`;
+      const res = await fetch(`${GOPRODUCT_BASE}${path}`, { headers: { ...auth(env), Accept: "application/json" }, signal: AbortSignal.timeout(30_000) });
+      const text = await res.text();
+      if (offset === 0 && !legacy && [400, 404, 405].includes(res.status)) { missing = true; break; }
+      if (!res.ok) throw new Error(`GoProduct anexos ${res.status}: ${text.slice(0, 200)}`);
+      const json = JSON.parse(text);
+      const rows: any[] = json.results ?? (Array.isArray(json) ? json : []);
+      for (const r of rows) {
+        const a = attachmentRow(r, legacy);
+        if (a) out.push(a);
+      }
+      if (!json.next || rows.length === 0) break;
+    }
+    if (!missing) return out;
+  }
+  return [];
+}
+
+/**
+ * Abre o arquivo de um anexo para repassar ao navegador. O token só vai para o próprio GoProduct
+ * (caminho /media/); arquivo guardado fora (URL pré-assinada https) é buscado sem o token.
+ */
+export async function gpOpenAttachment(env: Env, file: string): Promise<Response> {
+  const target = new URL(file, GOPRODUCT_BASE);
+  const internal = target.origin === GOPRODUCT_BASE && target.pathname.startsWith("/media/") && !target.pathname.includes("..");
+  if (!internal && target.protocol !== "https:") throw new Error("endereço do anexo não permitido");
+  const res = await fetch(internal ? `${GOPRODUCT_BASE}${target.pathname}${target.search}` : target.toString(), {
+    headers: internal ? auth(env) : {}, redirect: "manual", signal: AbortSignal.timeout(30_000),
+  });
+  if (res.status !== 200) {
+    await res.body?.cancel();
+    throw new Error(res.status >= 300 && res.status < 400 ? "o GoProduct pediu login para entregar o arquivo" : `GoProduct anexo ${res.status}`);
+  }
+  return res;
+}
+
 /** Baixa uma imagem do GoProduct (caminho /media/... da API). */
 export async function gpImage(env: Env, path: string): Promise<{ type: string; bytes: Uint8Array }> {
   const url = path.startsWith("http") ? path : `${GOPRODUCT_BASE}${path}`;

@@ -35,6 +35,10 @@ installFakeMonday();
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input instanceof Request ? input.url : input));
+    // GoProduct de mentira: só os zips de mockups semeados abaixo.
+    if (url.host === "goproduct.gogroupbr.com") {
+      return url.pathname.startsWith("/media/attachments/") ? new Response(new Uint8Array([80, 75, 5, 6, ...new Array(18).fill(0)]), { headers: { "Content-Type": "application/zip" } }) : new Response("não", { status: 404 });
+    }
     if (url.host !== "slack.com") return realFetch(input, init);
     const p = new URLSearchParams(String(init?.body));
     if (url.pathname === "/api/users.lookupByEmail") return Response.json({ ok: true, user: { id: `U_${p.get("email")}` } });
@@ -42,7 +46,7 @@ installFakeMonday();
     return Response.json({ ok: true });
   }) as typeof fetch;
 }
-const env: Env = { DB: makeDB(), AI_PROXY_TOKEN: "teste", MONDAY_TOKEN: "teste", SLACK_BOT_TOKEN: "teste" };
+const env: Env = { DB: makeDB(), AI_PROXY_TOKEN: "teste", MONDAY_TOKEN: "teste", SLACK_BOT_TOKEN: "teste", GOPRODUCT_TOKEN: "teste" };
 const USER = "artur.sampaio@gocase.com";
 
 const STATIC: Record<string, [string, string]> = {
@@ -81,6 +85,12 @@ if (xlsxPath) {
   const code = JSON.parse((await env.DB.query(`SELECT process_codes FROM sample_links WHERE item_id = 's1'`, [])).rows[0].process_codes)[0];
   await call("POST", `/api/process/${code}/watch`);
   console.log(`amostras de teste em ${code}`);
+  // Zips de mockups no GoProduct para dois itens do 1º frete do BBI25205 (os outros ficam pendentes).
+  const mk = (await env.DB.query(`SELECT DISTINCT sku_code FROM shipment_items WHERE process_code = 'BBI25205' AND sku_code IS NOT NULL AND pi_number = (SELECT MIN(pi_number) FROM shipment_items WHERE process_code = 'BBI25205') LIMIT 2`, [])).rows;
+  for (const [k, r] of mk.entries()) {
+    await env.DB.exec(`INSERT INTO goproduct_parts (pk, ipn, name, active) VALUES (?, ?, 'teste', 1) ON CONFLICT(pk) DO NOTHING`, [8000 + k, String(r.sku_code).toUpperCase()]);
+    await env.DB.exec(`INSERT INTO goproduct_mockups (pk, part_pk, filename, comment, size, upload_date, file, updated_at) VALUES (?, ?, ?, 'Mockups', 21716934, '2026-11-26', ?, ?)`, [8000 + k, 8000 + k, `Mochila_Voyage_${r.sku_code}.zip`, `/media/attachments/part/${8000 + k}/x.zip`, now]);
+  }
   // Um item do Launches 2026 ligado ao BBI25205, para ver as atualizações pendentes para o Monday.
   await env.DB.exec(`INSERT OR REPLACE INTO settings (key, value) VALUES ('monday_columns', ?)`, [JSON.stringify({ boards: [{ id: "777000", name: "⭐️ Launches 2026*", columns: [
     { id: "status", title: "Launch status", type: "status", labels: ["On track", "At risk", "Delayed", "Launched"] },
