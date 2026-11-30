@@ -687,7 +687,7 @@ assert.equal(stepOf(su, "fci").status, "done", "todos os itens com FCI fecham a 
   assert.ok(it, "pedido aberto, sem frete, para o teste dos códigos da PO");
   await env.DB.exec(`UPDATE order_items SET sku_key = NULL, sku_code = NULL WHERE id = ?`, [it.id]);
   const po = (name: string, code: string) => env.DB.exec(`INSERT INTO sku_lists (scope, code, name, qty, source, created_by, created_at) VALUES (?, ?, ?, 10, 'po', 'teste', '2026-11-30')`, [it.process_code, code, name]);
-  await po(`  ${String(it.item_supplier).toLowerCase().replace(/ /g, "  ")} `, "ZZ123456");
+  await po(`  ${String(it.item_supplier).toLowerCase().replace(/ /g, "  ")} · White`, "ZZ123456");
   await po("Outro produto da PO", "ZZ123457");
   const { fillCodesFromPo } = await import("../src/domain/skucodes");
   const f1 = await fillCodesFromPo(env.DB);
@@ -1246,11 +1246,13 @@ console.log(`Perguntar: ${ch3.answer.replace(/\n/g, " | ")}`);
 {
   const { buildPalette, paletteSwatch } = await import("../src/domain/colors");
   const pal = buildPalette([
-    { pk: 10, nome_pt: "Azul e Vermelho", nome_en: "Dark Blue and Red", hex: "#00205C", pantones: JSON.stringify(["#00205c", "#d60132"]), textura: "https://goproduct.gogroupbr.com/media/cor/texturas/x.png" },
+    { pk: 10, nome_pt: "Azul e Vermelho", nome_en: "Dark Blue and Red", hex: "#00205C", pantones: JSON.stringify(["#00205c", "#d60132"]), pantone_codes: JSON.stringify(["281 c", "186 c"]), textura: "https://goproduct.gogroupbr.com/media/cor/texturas/x.png" },
     { pk: 24, nome_pt: "Mapa Mundi", nome_en: "World Map", hex: null, pantones: "[]", textura: "https://goproduct.gogroupbr.com/media/cor/texturas/mapa.png" },
   ]);
   assert.deepEqual(paletteSwatch("Azul e Vermelho", pal)?.hexes, ["#00205c", "#d60132"], "cor composta traz os dois pantones");
   assert.equal(paletteSwatch("dark blue and red", pal)?.hex, "#00205c", "pelo nome em inglês também");
+  assert.deepEqual(paletteSwatch("Azul e Vermelho", pal)?.pantones, ["281 c", "186 c"], "o código de cada pantone, para o cartão de cores");
+  assert.deepEqual(paletteSwatch("Mapa Mundi", pal)?.pantones, [], "cor sem pantone");
   assert.equal(paletteSwatch("Mapa Mundi", pal)?.tex, "/api/goproduct/cor/24/textura", "textura pela rota do Freeway");
   assert.equal(paletteSwatch("Preto", pal)?.hex, "#000000", "cor lisa da lista padrão");
   await env.DB.query(`INSERT OR REPLACE INTO goproduct_colors (pk, nome_pt, nome_en, hex, pantones, textura, updated_at) VALUES (24, 'Mapa Mundi', 'World Map', NULL, '[]', 'https://goproduct.gogroupbr.com/media/cor/texturas/mapa.png', '2026-11-18')`, []);

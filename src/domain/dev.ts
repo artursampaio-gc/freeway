@@ -792,11 +792,11 @@ function waitlistStep(x: DevInputs): StepView {
  * Cores do produto: as definidas no app, as do cadastro no GoProduct (pelos SKUs) ou as da PO, com o quadradinho
  * como no GoProduct: fracionado na cor composta (todos os pantones) e a miniatura da textura na estampa.
  */
-function colorsOf(x: DevInputs): { name: string; hex: string | null; hexes: string[]; tex: string | null; source: string }[] {
+function colorsOf(x: DevInputs): { name: string; hex: string | null; hexes: string[]; pantones: string[]; tex: string | null; source: string }[] {
   const pal = x.palette ?? buildPalette();
   return rawColors(x).map((c) => {
     const sw = paletteSwatch(c.name, pal);
-    return { ...c, hex: c.hex ?? sw?.hex ?? null, hexes: sw?.hexes ?? [], tex: sw?.tex ?? null };
+    return { ...c, hex: c.hex ?? sw?.hex ?? null, hexes: sw?.hexes ?? [], pantones: sw?.pantones ?? [], tex: sw?.tex ?? null };
   });
 }
 

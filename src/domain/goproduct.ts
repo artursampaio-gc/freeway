@@ -60,7 +60,7 @@ export async function refreshGoProductColors(db: DB, env: Env): Promise<Record<s
   const colors = await gpColors(env);
   const prev = new Map((await all<{ pk: number; textura: string | null }>(db, `SELECT pk, textura FROM goproduct_colors`)).map((r) => [r.pk, r.textura]));
   const now = nowIso();
-  await upsertJson(db, "goproduct_colors", ["pk", "nome_pt", "nome_en", "hex", "pantones", "textura", "updated_at"], ["pk"], colors.map((c) => ({ ...c, pantones: JSON.stringify(c.pantones), updated_at: now })));
+  await upsertJson(db, "goproduct_colors", ["pk", "nome_pt", "nome_en", "hex", "pantones", "pantone_codes", "textura", "updated_at"], ["pk"], colors.map((c) => ({ ...c, pantones: JSON.stringify(c.pantones), pantone_codes: JSON.stringify(c.pantone_codes), updated_at: now })));
   const changed = colors.filter((c) => prev.has(c.pk) && prev.get(c.pk) !== c.textura).map((c) => c.pk);
   if (changed.length) await run(db, `DELETE FROM goproduct_textures WHERE pk IN (SELECT value FROM json_each(?))`, [JSON.stringify(changed)]);
   await run(db, `INSERT INTO settings (key, value) VALUES ('goproduct_colors_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [JSON.stringify(now)]);

@@ -40,6 +40,8 @@ export interface GpColor {
   hex: string | null;
   /** Hexadecimal de cada pantone da cor, na ordem do cadastro (cor composta tem mais de um). */
   pantones: string[];
+  /** Código de cada pantone ("705 c", "White 100%"), na ordem do cadastro. */
+  pantone_codes: string[];
   /** Imagem da textura (estampa), quando a cor é uma textura. */
   textura: string | null;
 }
@@ -54,10 +56,10 @@ export async function gpColors(env: Env): Promise<GpColor[]> {
     const json = JSON.parse(text);
     const rows: any[] = json.results ?? (Array.isArray(json) ? json : []);
     for (const r of rows) {
-      const pantones = (Array.isArray(r.pantones) ? r.pantones : [])
-        .filter((p: any) => !/place\s*holder/i.test(String(p?.codigo ?? "")) && /^#[0-9a-f]{6}$/i.test(String(p?.hex_code ?? "")))
-        .map((p: any) => String(p.hex_code).toLowerCase());
-      out.push({ pk: r.pk, nome_pt: r.nome_pt || null, nome_en: r.nome_en || null, hex: realHex(r), pantones, textura: typeof r.textura_url === "string" && r.textura_url ? r.textura_url : null });
+      const real = (Array.isArray(r.pantones) ? r.pantones : []).filter((p: any) => !/place\s*holder/i.test(String(p?.codigo ?? "")));
+      const pantones = real.filter((p: any) => /^#[0-9a-f]{6}$/i.test(String(p?.hex_code ?? ""))).map((p: any) => String(p.hex_code).toLowerCase());
+      const pantone_codes = real.map((p: any) => String(p?.codigo ?? "").trim()).filter(Boolean);
+      out.push({ pk: r.pk, nome_pt: r.nome_pt || null, nome_en: r.nome_en || null, hex: realHex(r), pantones, pantone_codes, textura: typeof r.textura_url === "string" && r.textura_url ? r.textura_url : null });
     }
     if (!json.next || rows.length === 0) break;
   }

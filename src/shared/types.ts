@@ -437,6 +437,8 @@ export interface ColorSwatch {
   hexes?: string[];
   /** Rota do Freeway que serve a miniatura da textura. */
   tex?: string | null;
+  /** Código de cada pantone da cor no GoProduct ("705 c"). */
+  pantones?: string[];
 }
 
 /** O que a Galeria de Lançamentos diz de um lançamento (lido de hora em hora, só leitura). */

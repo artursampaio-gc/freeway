@@ -142,13 +142,15 @@ if (xlsxPath) {
     await env.DB.exec(`INSERT INTO monday_subitems (subitem_id, parent_id, board_id, pos, name, vals, updated_at) VALUES (?, ?, '888000', ?, ?, ?, ?)`, [`sub${pos}`, parent, pos++, name, JSON.stringify(vals), now]);
   }
   // Cores como no GoProduct: composta (pantones), textura (miniatura guardada) e lisa; definidas no Tote Mini Pro.
-  const colorRows: [number, string, string, string | null, string[], string | null][] = [
-    [10, "Azul e Vermelho", "Dark Blue and Red", "#00205c", ["#00205c", "#d60132"], "https://goproduct.gogroupbr.com/media/cor/texturas/Frame_299.png"],
-    [69, "Matcha", "Matcha", "#d1d3ce", ["#d1d3ce", "#adc9a1", "#d87695"], null],
-    [24, "Mapa Mundi", "World Map", null, [], "https://goproduct.gogroupbr.com/media/cor/texturas/mapa.png"],
+  const colorRows: [number, string, string, string | null, string[], string[], string | null][] = [
+    [10, "Azul e Vermelho", "Dark Blue and Red", "#00205c", ["#00205c", "#d60132"], ["281 c", "186 c"], "https://goproduct.gogroupbr.com/media/cor/texturas/Frame_299.png"],
+    [69, "Matcha", "Matcha", "#d1d3ce", ["#d1d3ce", "#adc9a1", "#d87695"], ["9224 c", "573 c", "1915 c"], null],
+    [24, "Mapa Mundi", "World Map", null, [], [], "https://goproduct.gogroupbr.com/media/cor/texturas/mapa.png"],
+    [82, "Rosa Pétala", "Petal Pink", "#f5dadf", ["#f5dadf"], ["705 c"], null],
+    [3, "Branco", "White", "#ffffff", ["#ffffff"], ["White 100%"], null],
   ];
-  for (const [pk, pt, en, hex, pantones, textura] of colorRows) {
-    await env.DB.exec(`INSERT OR REPLACE INTO goproduct_colors (pk, nome_pt, nome_en, hex, pantones, textura, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, [pk, pt, en, hex, JSON.stringify(pantones), textura, now]);
+  for (const [pk, pt, en, hex, pantones, codes, textura] of colorRows) {
+    await env.DB.exec(`INSERT OR REPLACE INTO goproduct_colors (pk, nome_pt, nome_en, hex, pantones, pantone_codes, textura, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [pk, pt, en, hex, JSON.stringify(pantones), JSON.stringify(codes), textura, now]);
   }
   // Miniatura de textura de exemplo (8×8, xadrez azul e branco), para não depender do GoProduct.
   await env.DB.exec(`INSERT OR REPLACE INTO goproduct_textures (pk, url, content_type, data, fetched_at) VALUES (24, ?, 'image/png', ?, ?)`, [
@@ -156,7 +158,7 @@ if (xlsxPath) {
     "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAH0lEQVR4nGP4AAZO7V+d2r8isxlwSmAKQdi4JehgBwDcsJHBRYvNXwAAAABJRU5ErkJggg==",
     now,
   ]);
-  await env.DB.exec(`INSERT OR REPLACE INTO step_state (scope, step_key, data) VALUES ('dev:7770002', 'cores', ?)`, [JSON.stringify({ colors: "Azul e Vermelho, Matcha, Mapa Mundi, Preto" })]);
+  await env.DB.exec(`INSERT OR REPLACE INTO step_state (scope, step_key, data) VALUES ('dev:7770002', 'cores', ?)`, [JSON.stringify({ colors: "Rosa Pétala, Branco, Azul e Vermelho, Matcha, Mapa Mundi, Preto" })]);
   // O que a Galeria de Lançamentos diz do Tote Mini Pro (fotos de exemplo em SVG, para não depender da Galeria).
   const foto = (c: string) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="${c}"/><rect x="30" y="38" width="60" height="50" rx="8" fill="#ffffff" opacity=".85"/></svg>`)}`;
   await env.DB.exec(`INSERT OR REPLACE INTO galeria_launches (slug, item_id, via, data, updated_at) VALUES ('tote-mini-pro', '7770002', 'monday', ?, ?)`, [JSON.stringify({

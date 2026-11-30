@@ -74,13 +74,58 @@ function CtrTests({ tests }: { tests: DevSheet["tests"] }) {
   </div>`;
 }
 
+/** Pantone como se escreve ("705 c" → "705 C", "11-0601 tcx" → "11-0601 TCX"); outros textos ("White 100%") ficam como estão. */
+const fmtPantone = (p: string) => p.trim().replace(/\s+/g, " ").replace(/^(\d[\d-]*)\s*([a-z]{1,3})$/i, (_, n: string, s: string) => `${n} ${s.toUpperCase()}`);
+
+/** Texto que copia para a área de transferência ao clicar. */
+function CopyText({ text, tip }: { text: string; tip: string }) {
+  const copy = async () => {
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    } catch {
+      // Sem permissão para a API da área de transferência: o jeito antigo, com um campo temporário.
+      const t = document.createElement("textarea");
+      t.value = text;
+      t.setAttribute("readonly", "");
+      t.style.position = "fixed";
+      t.style.opacity = "0";
+      document.body.appendChild(t);
+      t.select();
+      try {
+        ok = document.execCommand("copy");
+      } catch {
+        ok = false;
+      }
+      t.remove();
+    }
+    toast(ok ? `Copiado: ${text}` : "Não deu para copiar", !ok);
+  };
+  return html`<button type="button" class="copy-text" data-tip=${`${tip} · clique para copiar`} aria-label=${`Copiar ${text}`} onClick=${copy}>${text}</button>`;
+}
+
 /** Cores definidas (do app, do GoProduct ou da PO) e as mais votadas na waitlist. */
 function Colors({ d }: { d: Record<string, any> }) {
   const colors: ({ name: string; source: string } & ColorSwatch)[] = d.color_list ?? [];
   const votes: { cor: string; pct: number }[] = d.votes ?? [];
   if (!colors.length && !votes.length) return null;
+  const join = (list: any[]) => list.flatMap((x, i) => (i ? [html`<span class="faint"> / </span>`, x] : [x]));
   return html`<div class="dev-result small">
-    ${colors.length > 0 && html`<div class="color-chips">${colors.map((c) => html`<span class="color-chip"><${Swatch} c=${c} />${c.name}</span>`)}<span class="faint">${colors[0].source}</span></div>`}
+    ${colors.length > 0 && html`<div class="color-list">
+      ${colors.map((c) => {
+        const pantones = (c.pantones ?? []).map(fmtPantone);
+        const hexes = ((c.hexes?.length ?? 0) >= 2 ? c.hexes! : c.hex ? [c.hex] : []).map((h) => h.toUpperCase());
+        return html`<div class="color-row">
+          <${Swatch} c=${c} /><span class="color-name">${c.name}</span>
+          <span class="color-sep">•</span>
+          ${pantones.length ? join(pantones.map((p) => html`<${CopyText} text=${p} tip=${`Pantone ${p}`} />`)) : html`<span class="faint" data-tip="Cor sem pantone no GoProduct">sem pantone</span>`}
+          <span class="color-sep">•</span>
+          ${hexes.length ? join(hexes.map((h) => html`<${CopyText} text=${h} tip=${`Hexadecimal ${h}`} />`)) : html`<span class="faint">sem hex</span>`}
+        </div>`;
+      })}
+      <div class="faint">${colors[0].source}</div>
+    </div>`}
     ${votes.length > 0 && html`<div class="faint" style=${{ marginTop: "4px" }}>Mais votadas na waitlist: ${votes.slice(0, 5).map((c) => `${c.cor} ${String(c.pct).replace(".", ",")}%`).join(" · ")}</div>`}
   </div>`;
 }

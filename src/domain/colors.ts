@@ -57,6 +57,7 @@ interface PaletteRow {
   nome_en: string | null;
   hex: string | null;
   pantones?: string | null;
+  pantone_codes?: string | null;
   textura?: string | null;
 }
 
@@ -67,13 +68,15 @@ export function buildPalette(rows: PaletteRow[] = []): Palette {
   };
   for (const [pt, en, hex] of GP_COLORS) add(pt, { hex }), add(en, { hex });
   for (const r of rows) {
-    let hexes: string[] = [];
-    try {
-      hexes = r.pantones ? (JSON.parse(r.pantones) as string[]).filter((h) => typeof h === "string") : [];
-    } catch {
-      hexes = [];
-    }
-    const sw: ColorSwatch = { hex: r.hex?.toLowerCase() ?? hexes[0] ?? null, hexes, tex: r.textura && r.pk ? `/api/goproduct/cor/${r.pk}/textura` : null };
+    const list = (v: string | null | undefined): string[] => {
+      try {
+        return v ? (JSON.parse(v) as unknown[]).filter((h): h is string => typeof h === "string") : [];
+      } catch {
+        return [];
+      }
+    };
+    const hexes = list(r.pantones);
+    const sw: ColorSwatch = { hex: r.hex?.toLowerCase() ?? hexes[0] ?? null, hexes, pantones: list(r.pantone_codes), tex: r.textura && r.pk ? `/api/goproduct/cor/${r.pk}/textura` : null };
     add(r.nome_pt, sw), add(r.nome_en, sw);
   }
   return p;
@@ -100,5 +103,5 @@ export function paletteHex(name: string, palette: Palette): string | null {
 }
 
 export async function loadPalette(db: DB): Promise<Palette> {
-  return buildPalette(await all<PaletteRow>(db, `SELECT pk, nome_pt, nome_en, hex, pantones, textura FROM goproduct_colors`));
+  return buildPalette(await all<PaletteRow>(db, `SELECT pk, nome_pt, nome_en, hex, pantones, pantone_codes, textura FROM goproduct_colors`));
 }

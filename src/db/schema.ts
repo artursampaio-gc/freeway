@@ -370,6 +370,11 @@ const MIGRATIONS: string[][] = [
     `CREATE TABLE IF NOT EXISTS goproduct_mockups (pk INTEGER PRIMARY KEY, part_pk INTEGER NOT NULL, filename TEXT NOT NULL, comment TEXT, size INTEGER, upload_date TEXT, file TEXT NOT NULL, updated_at TEXT NOT NULL)`,
     `CREATE INDEX IF NOT EXISTS goproduct_mockups_part ON goproduct_mockups (part_pk)`,
   ],
+  [
+    // Código de cada pantone da cor ("705 C"), para o cartão de cores; zera a última leitura para o catálogo ser relido já.
+    `ALTER TABLE goproduct_colors ADD COLUMN pantone_codes TEXT`,
+    `DELETE FROM settings WHERE key = 'goproduct_colors_at'`,
+  ],
 ];
 
 let migrated = false;

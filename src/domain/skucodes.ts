@@ -20,10 +20,11 @@ async function poIndex(db: DB): Promise<PoIndex> {
   const out: PoIndex = new Map();
   for (const r of rows) {
     const code = r.code!.trim().toUpperCase();
-    const name = compactName(r.name);
-    if (!SKU_CODE.test(code) || !name) continue;
+    if (!SKU_CODE.test(code) || !r.name) continue;
     const byName = out.get(r.scope) ?? new Map<string, Set<string>>();
-    byName.set(name, (byName.get(name) ?? new Set()).add(code));
+    // A PO grava "descrição · cor" ("WHITE CLOUD - IPHONE 17 PRO/18 PRO · White"): vale com e sem a cor.
+    const names = new Set([compactName(r.name), compactName(r.name.replace(/\s*·[^·]*$/, ""))].filter(Boolean));
+    for (const name of names) byName.set(name, (byName.get(name) ?? new Set()).add(code));
     out.set(r.scope, byName);
   }
   return out;
