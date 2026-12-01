@@ -261,6 +261,16 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .collapse-head .icon { width: 18px; height: 18px; color: var(--text-3); }
 .collapse-head .legend { font-weight: normal; }
 .sector-bar { margin-top: 12px; }
+.email-list { margin-top: 8px; }
+.email-row { border-top: 1px solid var(--border); }
+.email-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; padding: 8px 0; color: inherit; text-align: left; cursor: pointer; }
+.email-head:hover { background: transparent; }
+.email-head:hover .email-subject { color: var(--accent); }
+.email-head .icon { width: 13px; height: 13px; vertical-align: -2px; }
+.email-date { min-width: 44px; }
+.email-att { display: inline-flex; align-items: center; gap: 2px; }
+.email-subject { font-weight: 600; }
+.email-body { white-space: pre-wrap; max-height: 360px; overflow: auto; padding: 8px 10px; margin-bottom: 8px; border-radius: 8px; background: var(--surface-2); color: var(--text-2); }
 .sector-body { margin-top: 12px; }
 .sign-icon { width: 20px; height: 20px; flex: none; color: var(--text-3); }
 .points { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); display: grid; gap: 8px; }

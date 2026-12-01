@@ -5,6 +5,7 @@ import { hash } from "../sheet/sync";
 import type { OrderView } from "../shared/types";
 import { TEAM_LABEL } from "./steps";
 import { loadViews } from "./view";
+import { emailsOf, type EmailView } from "./emails";
 
 const SYSTEM = `Você ajuda a acompanhar pedidos de importação da Gocase.
 Recebe tudo o que o Freeway sabe de um processo: as etapas calculadas pelo sistema, as anotações livres da planilha do time de importação,
@@ -31,11 +32,15 @@ Regras:
 const NOTE_CHARS = 700;
 const MAX_SHIPMENTS = 30;
 const MAX_EVENTS = 15;
+const MAX_EMAILS = 6;
+const EMAIL_CHARS = 900;
 
 /** O que vem de fora do cálculo das etapas: itens do Monday ligados ao pedido e a linha do tempo. */
 export interface AiExtras {
   monday: { name: string; group_title: string | null; vals: string; board: string | null; row_hash: string | null }[];
   events: { id: number; created_at: string; message: string; actor: string }[];
+  /** E-mails recentes da caixa importacoes@ que citam o pedido. */
+  emails: EmailView[];
 }
 
 export async function loadAiExtras(db: DB, code: string): Promise<AiExtras> {
@@ -53,7 +58,7 @@ export async function loadAiExtras(db: DB, code: string): Promise<AiExtras> {
     ),
     all<AiExtras["events"][number]>(db, `SELECT id, created_at, message, actor FROM events WHERE process_code = ? ORDER BY id DESC LIMIT ?`, [code, MAX_EVENTS]),
   ]);
-  return { monday, events };
+  return { monday, events, emails: await emailsOf(db, code, MAX_EMAILS, EMAIL_CHARS) };
 }
 
 const MONDAY_SKIP = /photo|image|arquivo|relatorio|ficha|file|pdf|subite|subelement|mirror|conectar|people|person|notify/i;
@@ -122,6 +127,13 @@ export function buildAiInput(v: OrderView, extras: AiExtras): { input: string; k
       lines.push(`- [${m.board ?? "Monday"}] ${m.name}${m.group_title ? ` (grupo ${m.group_title})` : ""}${vals.length ? ` · ${vals.join("; ")}` : ""}`);
       key.push(m.row_hash);
     }
+  }
+  if (extras.emails?.length) {
+    lines.push("\nE-mails recentes da caixa importacoes@ sobre este pedido (mais recente primeiro; só a parte nova de cada um):");
+    for (const e of extras.emails) {
+      lines.push(`- ${(e.sent_at ?? "").slice(0, 10)} · de ${e.from} · ${e.subject}${e.pis.length ? ` · frete ${e.pis.join(", ")}` : ""}\n  ${e.text.replace(/\s+/g, " ").slice(0, EMAIL_CHARS)}`);
+    }
+    key.push(extras.emails.map((e) => e.id));
   }
   if (extras.events.length) {
     lines.push("\nLinha do tempo (mais recente primeiro):");

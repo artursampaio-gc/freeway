@@ -5,6 +5,7 @@ import { APPROVAL_LABEL, DESTINATION_LABEL, fmtDate, fmtQty, IMPORT_STATUS_LABEL
 import { api, attempt, Bar, Empty, fillWidth, HealthChip, html, Legend, type Me, pct, STATUS_CHIP, StatusChip, todayIso, toast, Tracks, when } from "./core";
 import { AiIcon, Icon, IconBtn } from "./icons";
 import { DevBanner, DevCard, DevStepCard, SkuCard, TaskList } from "./dev";
+import type { EmailView } from "../src/domain/emails";
 
 // ---------- Pequenos componentes ----------
 
@@ -884,6 +885,47 @@ function MondaySync({ code, reload }: { code: string; reload: () => void }) {
   </div>`;
 }
 
+/** Nome de quem mandou ("Fulano <fulano@x.com>" → "Fulano"). */
+const senderName = (from: string) => from.replace(/<[^>]*>/g, "").replace(/"/g, "").trim() || from;
+
+/** E-mails da caixa importacoes@ que citam o pedido: gaveta fechada de início, como os próximos passos. */
+function EmailsCard({ code, pi }: { code: string; pi?: string }) {
+  const [list, setList] = useState<EmailView[] | null>(null);
+  const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState<string | null>(null);
+  useEffect(() => {
+    setList(null);
+    api("GET", `/api/process/${code}/emails`).then((r) => setList(r.emails ?? [])).catch(() => setList([]));
+  }, [code]);
+  // Num frete: os e-mails dele e os do pedido que não citam um frete.
+  const mine = (list ?? []).filter((e) => !pi || !e.pis.length || e.pis.includes(pi));
+  if (!mine.length) return null;
+  return html`<div class="section card" id="emails">
+    <button class="collapse-head" aria-expanded=${open} onClick=${() => setOpen(!open)}>
+      <h2 style=${{ margin: 0 }}>E-mails da importação</h2>
+      <span class="chip">${mine.length}</span>
+      <span class="spacer"></span>
+      <${Icon} name=${open ? "chevronDown" : "chevronRight"} />
+    </button>
+    ${open && html`<div class="email-list">
+      <p class="small faint">Da caixa importacoes@indbb.com.br: e-mails que citam este pedido, o mais recente primeiro. Aqui aparece só a parte nova de cada um.</p>
+      ${mine.map(
+        (e) => html`<div class="email-row">
+          <button class="email-head" aria-expanded=${shown === e.id} onClick=${() => setShown(shown === e.id ? null : e.id)}>
+            <span class="small faint email-date">${e.sent_at ? fmtDate(e.sent_at.slice(0, 10), true) : ""}</span>
+            <span class="email-subject">${e.subject || "(sem assunto)"}</span>
+            <span class="small muted">${senderName(e.from)}</span>
+            ${e.pis.map((p) => html`<span class="chip">${p.replace("-", ".")}</span>`)}
+            ${e.attachments.length > 0 && html`<span class="small faint email-att" data-tip=${e.attachments.map((a) => a.name).join("\n")}><${Icon} name="paperclip" /> ${e.attachments.length}</span>`}
+          </button>
+          ${shown === e.id && html`<div class="email-body small">${e.text || "(sem texto)"}</div>
+            ${e.attachments.length > 0 && html`<div class="small faint" style=${{ marginTop: "4px" }}>Anexos: ${e.attachments.map((a) => a.name).join(" · ")}</div>`}`}
+        </div>`,
+      )}
+    </div>`}
+  </div>`;
+}
+
 /** Leitura da IA: tudo o que o Freeway sabe do pedido (planilha, etapas, Monday, GDI, Drive, linha do tempo). */
 function AiCard({ order, u, me, reload }: { order: OrderView; u: UnitView; me: Me; reload: () => void }) {
   const code = order.process_code;
@@ -1206,6 +1248,8 @@ function UnitPage({ data, u, me, reload }: { data: { order: OrderView; events: E
     <${NextStepsCard} steps=${u.next_steps} reload=${reload} me=${me} target=${u.display} />
 
     <${MondaySync} code=${o.process_code} reload=${reload} />
+
+    <${EmailsCard} code=${o.process_code} pi=${u.kind === "embarque" ? u.unit : undefined} />
 
     <${Sector} title="Desenvolvimento" steps=${track("desenvolvimento")} legend=${true}>
       <${DevBanner} info=${o.dev} others=${o.dev_others} />

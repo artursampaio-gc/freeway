@@ -85,6 +85,15 @@ if (xlsxPath) {
   const code = JSON.parse((await env.DB.query(`SELECT process_codes FROM sample_links WHERE item_id = 's1'`, [])).rows[0].process_codes)[0];
   await call("POST", `/api/process/${code}/watch`);
   console.log(`amostras de teste em ${code}`);
+  // E-mails da caixa importacoes@ citando o BBI25205 (um do frete 1, um do pedido), para ver a gaveta.
+  {
+    const NL = String.fromCharCode(10);
+    const { ingestEmails } = await import("../src/domain/emails");
+    console.log(`e-mails de teste: ${JSON.stringify(await ingestEmails(env.DB, { messages: [
+      { id: "local-0001", date: "2026-11-28T13:20:00Z", from: "Despachante Santos <ops@despachante.com.br>", subject: "RE: NOVO EMBARQUE BBI25205.1 - DUIMP registrada", body: ["Bom dia,", "", "DUIMP 26BR0002215288-2 registrada hoje, canal verde.", "Previsão de liberação SEFAZ: 02/12.", "", "Em qui., 27 de nov. de 2026 Fulano escreveu:", "> segue invoice"].join(NL), attachments: [{ name: "Extrato DUIMP.pdf", mime: "application/pdf", size: 82000 }] },
+      { id: "local-0002", date: "2026-11-20T09:05:00Z", from: "Yushi Hongkong <sales@yushi.hk>", subject: "BBI25205 - production update", body: ["Dear team,", "", "Production of the remaining 177,736 pcs will finish on 15/12.", "Next shipment planned for 20/12."].join(NL) },
+    ] }, "local"))}`);
+  }
   // GOC25007: um item sem código na planilha (Chave vazia) com o código na PO, para ver o "!" e o próximo passo.
   {
     const it = (await env.DB.query(`SELECT id, item_supplier FROM order_items WHERE process_code = 'GOC25007' AND item_supplier IS NOT NULL LIMIT 1`, [])).rows[0];

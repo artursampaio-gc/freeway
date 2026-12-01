@@ -704,6 +704,31 @@ assert.equal(stepOf(su, "fci").status, "done", "todos os itens com FCI fecham a 
   await env.DB.exec(`DELETE FROM sku_lists WHERE scope = ? AND created_by = 'teste'`, [it.process_code]);
 }
 
+// E-mails da caixa importacoes@: o Apps Script manda, o Freeway guarda sem duplicar e liga ao pedido/frete
+// pelo código (BBI25205.2) ou pela Ref. trading / BL; só administrador manda; a IA passa a ler.
+{
+  const sh = (await env.DB.query(`SELECT pi_number, process_code, ref_bl FROM shipments WHERE removed_at IS NULL AND ref_bl IS NOT NULL AND length(trim(ref_bl)) >= 8 LIMIT 1`, [])).rows[0];
+  assert.ok(sh, "frete com Ref. trading para o teste dos e-mails");
+  const NL = String.fromCharCode(10);
+  const msgs = [
+    { id: "msg-0001", date: "2026-11-30T10:00:00Z", from: "Despachante <d@x.com>", subject: "RE: NOVO EMBARQUE BBI25205.2 - booking", body: ["Booking confirmado.", "ETD 05/12.", "", "Em seg., 30 de nov. de 2026 Fulano escreveu:", "> texto antigo"].join(NL), attachments: [{ name: "BL.pdf", mime: "application/pdf", size: 1000 }] },
+    { id: "msg-0002", date: "2026-11-29T10:00:00Z", from: "agente@y.com", subject: "Documentos", body: `Segue a referência ${sh.ref_bl} conforme combinado.` },
+    { id: "msg-0003", date: "2026-11-28T10:00:00Z", from: "x@y.com", subject: "Sem pedido", body: "nada" },
+  ];
+  const r1 = await call("POST", "/api/inbound/email", { body: { messages: msgs } });
+  assert.deepEqual([r1.recebidos, r1.novos, r1.ligados], [3, 3, 2], JSON.stringify(r1));
+  assert.equal((await call("POST", "/api/inbound/email", { body: { messages: msgs } })).novos, 0, "repetido não grava de novo");
+  await assert.rejects(() => call("POST", "/api/inbound/email", { body: { messages: msgs }, user: OTHER }), /403/);
+  const m1 = (await call("GET", "/api/process/BBI25205/emails")).emails.find((e: any) => e.id === "msg-0001");
+  assert.deepEqual([m1.pis, m1.text, m1.attachments.length], [["BBI25205-2"], ["Booking confirmado.", "ETD 05/12."].join(NL), 1], "frete citado e só a parte nova");
+  const m2 = (await call("GET", `/api/process/${sh.process_code}/emails`)).emails.find((e: any) => e.id === "msg-0002");
+  assert.deepEqual(m2?.pis, [sh.pi_number], "ligado pela Ref. trading do frete");
+  const { buildAiInput, loadAiExtras } = await import("../src/domain/ai");
+  const ai = buildAiInput(await order("BBI25205"), await loadAiExtras(env.DB, "BBI25205"));
+  assert.ok(ai.input.includes("E-mails recentes") && ai.input.includes("Booking confirmado"), "a IA lê os e-mails do pedido");
+  console.log(`E-mails: ${JSON.stringify(r1)} · ${sh.process_code} ligado pela Ref. ${sh.ref_bl}`);
+}
+
 // Aba Perguntar: o pedido citado vai com todos os detalhes; pergunta sobre Itapeva faz a IA consultar o GDI.
 const ch = await call("POST", "/api/chat", { body: { messages: [{ role: "user", content: "como está o BBI25205.2?" }] } });
 assert.ok(ch.answer.includes("BBI25205"), ch.answer);

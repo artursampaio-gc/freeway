@@ -7,6 +7,7 @@ import { aiConfigured } from "./integrations/aiproxy";
 import { insertEvents, unitLabel } from "./domain/events";
 import { runMockupRules, runTimeRules } from "./domain/rules";
 import { fillCodesFromPo } from "./domain/skucodes";
+import { emailsOf, emailStatus, ingestEmails } from "./domain/emails";
 import { STEPS, TEAM_LABEL } from "./domain/steps";
 import { loadViews } from "./domain/view";
 import { maybeRefreshFactory } from "./domain/factory";
@@ -481,6 +482,17 @@ async function api(request: Request, env: Env, user: string, path: string): Prom
   }
 
   // Atualizações do pedido para o Monday: prévia e sincronização manual.
+  // E-mails da caixa importacoes@ que o Apps Script da caixa manda (chave gdk_ de um administrador).
+  if (path === "/api/inbound/email" && method === "POST") {
+    await requireAdmin(env, user);
+    const r = await ingestEmails(db, await body(), user);
+    console.log(`[emails] ${JSON.stringify(r)}`);
+    return json(r);
+  }
+  if ((m = path.match(/^\/api\/process\/((?:GOC|BBI)\d{5})\/emails$/)) && method === "GET") {
+    return json({ emails: await emailsOf(db, m[1]) });
+  }
+
   if ((m = path.match(/^\/api\/process\/((?:GOC|BBI)\d{5})\/monday$/)) && method === "GET") {
     if (!mondayConfigured(env)) return json({ configured: false, items: 0, updates: [], dismissed: [] });
     const { items, updates, dismissed, live } = await pendingUpdates(db, env, m[1], user);
@@ -645,6 +657,7 @@ async function api(request: Request, env: Env, user: string, path: string): Prom
       integrations: { sheets: sheetsConfigured(env), fedex: fedexConfigured(env), ai: aiConfigured(env) },
       ai: await aiStatus(db),
       fiscal: await fiscalAccess(db),
+      emails: await emailStatus(db),
     });
   }
 

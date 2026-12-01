@@ -375,6 +375,12 @@ const MIGRATIONS: string[][] = [
     `ALTER TABLE goproduct_colors ADD COLUMN pantone_codes TEXT`,
     `DELETE FROM settings WHERE key = 'goproduct_colors_at'`,
   ],
+  [
+    // E-mails da caixa importacoes@ (mandados pelo Apps Script da caixa) e os pedidos/fretes que cada um cita.
+    `CREATE TABLE IF NOT EXISTS inbound_emails (id TEXT PRIMARY KEY, thread_id TEXT, sent_at TEXT, from_addr TEXT, to_addr TEXT, cc TEXT, subject TEXT, body TEXT, attachments TEXT, received_at TEXT NOT NULL, received_by TEXT)`,
+    `CREATE TABLE IF NOT EXISTS email_links (email_id TEXT NOT NULL, process_code TEXT NOT NULL, pi_number TEXT NOT NULL DEFAULT '', PRIMARY KEY (email_id, process_code, pi_number))`,
+    `CREATE INDEX IF NOT EXISTS email_links_process ON email_links (process_code)`,
+  ],
 ];
 
 let migrated = false;
