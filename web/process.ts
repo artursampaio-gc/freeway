@@ -617,7 +617,6 @@ function Pie({ pct }: { pct: number }) {
 const CELL_COLS: { kind: ItemKind; label: string }[] = [
   { kind: "fci", label: "FCI" },
   { kind: "industrializacao", label: "Industrialização" },
-  { kind: "mockups", label: "Mockups" },
   { kind: "cadastro", label: "Cadastro" },
   { kind: "wms", label: "WMS" },
   { kind: "lancado", label: "Lançado no site" },
@@ -626,12 +625,6 @@ const CELL_COLS: { kind: ItemKind; label: string }[] = [
 /** Célula da lista de produtos: check verde (concluído), pizza com o % (em andamento) ou relógio vermelho (aguardando). */
 function StatusCell({ cell, onClick, actionTip }: { cell?: ItemCell; onClick?: () => void; actionTip?: string }) {
   if (!cell || cell.state === "na") return html`<span class="faint" data-tip=${cell?.detail}>—</span>`;
-  // Com arquivo (zip de mockups no GoProduct), a célula baixa o arquivo.
-  const file = cell.files?.[0];
-  if (file) {
-    const tip = `${cell.detail} · clique para baixar o zip`;
-    return html`<a class="cell-btn cell-file" href=${file.href} download=${file.name} aria-label=${tip} data-tip=${tip}><span class="cell-ico done"><${Icon} name="checkCircle" /></span><span class="cell-ico dl"><${Icon} name="download" /></span></a>`;
-  }
   const icon =
     cell.state === "done"
       ? html`<span class="cell-ico done"><${Icon} name="checkCircle" /></span>`
