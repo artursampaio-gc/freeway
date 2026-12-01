@@ -259,6 +259,9 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .collapse-head:hover { background: transparent; }
 .collapse-head:hover h2 { color: var(--accent); }
 .collapse-head .icon { width: 18px; height: 18px; color: var(--text-3); }
+.collapse-head .legend { font-weight: normal; }
+.sector-bar { margin-top: 12px; }
+.sector-body { margin-top: 12px; }
 .sign-icon { width: 20px; height: 20px; flex: none; color: var(--text-3); }
 .points { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); display: grid; gap: 8px; }
 .point { display: flex; align-items: flex-start; gap: 8px; }

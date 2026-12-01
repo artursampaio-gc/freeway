@@ -2,7 +2,7 @@ import { type ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { DevProjectView, EventView, FiscalNoteView, ItemCell, ItemKind, ItemView, NextStep, OrderView, SampleView, Situacao, StepView, UnitView } from "../src/shared/types";
 import { APPROVAL_LABEL, DESTINATION_LABEL, fmtDate, fmtQty, IMPORT_STATUS_LABEL, PRODUCTION_STATUS_LABEL, SITUACAO_LABEL } from "../src/shared/labels";
-import { api, attempt, Empty, fillWidth, HealthChip, html, Legend, type Me, pct, STATUS_CHIP, StatusChip, todayIso, toast, Tracks, when } from "./core";
+import { api, attempt, Bar, Empty, fillWidth, HealthChip, html, Legend, type Me, pct, STATUS_CHIP, StatusChip, todayIso, toast, Tracks, when } from "./core";
 import { AiIcon, Icon, IconBtn } from "./icons";
 import { DevBanner, DevCard, DevStepCard, SkuCard, TaskList } from "./dev";
 
@@ -33,6 +33,8 @@ function SituacaoChip({ u }: { u: UnitView }) {
 function unitStatusLine(u: UnitView): string {
   if (u.shipment) {
     const s = u.shipment;
+    // "Entregue" é a chegada do frete ao destino da importação; lido como "entregue em Extrema", confunde. Não aparece.
+    if (s.status === "entregue") return "";
     const extra = s.status === "transito" || s.status === "booking" ? (s.eta ? `ETA Santos ${fmtDate(s.eta, true)}` : "") : s.destination ? DESTINATION_LABEL[s.destination] ?? s.destination : "";
     return [s.status_label, extra].filter(Boolean).join(" · ");
   }
@@ -81,6 +83,39 @@ function NextGroups({ steps, onDone, teamLabels }: { steps: NextStep[]; onDone: 
   )}`;
 }
 
+const OPEN_STEP = "freeway:abrir-etapa";
+
+/** Vai até um cartão da página: abre a gaveta do setor em que ele está e rola até ele. */
+function goToStep(id: string, step: string) {
+  window.dispatchEvent(new CustomEvent(OPEN_STEP, { detail: step }));
+  setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
+}
+
+/** Setor do pedido (Desenvolvimento, Operação, Site, Marketing): gaveta fechada de início, com o resumo nas barras; aberta, os cartões. */
+function Sector({ title, steps, legend = false, children }: { title: string; steps: StepView[]; legend?: boolean; children: ComponentChildren }) {
+  const [open, setOpen] = useState(false);
+  const keys = steps.map((s) => s.key).join(",");
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      if (keys.split(",").includes((e as CustomEvent<string>).detail)) setOpen(true);
+    };
+    window.addEventListener(OPEN_STEP, onOpen);
+    return () => window.removeEventListener(OPEN_STEP, onOpen);
+  }, [keys]);
+  const live = steps.filter((s) => s.status !== "na");
+  const done = live.filter((s) => s.status === "done").length;
+  return html`<div class="section card sector">
+    <button class="collapse-head" aria-expanded=${open} onClick=${() => setOpen(!open)}>
+      <h2 style=${{ margin: 0 }}>${title}</h2>
+      ${live.length > 0 && html`<span class=${"chip" + (done === live.length ? " ok" : "")} data-tip="Etapas concluídas (sem contar as que não se aplicam)">${done} de ${live.length}</span>`}
+      <span class="spacer"></span>
+      ${legend && open && html`<${Legend} />`}
+      <${Icon} name=${open ? "chevronDown" : "chevronRight"} />
+    </button>
+    ${open ? html`<div class="sector-body">${children}</div>` : html`<div class="sector-bar"><${Bar} steps=${steps} /></div>`}
+  </div>`;
+}
+
 function NextStepRow({ n, onDone, teamLabels, target }: { n: NextStep; onDone: () => void; teamLabels: Record<string, string>; target?: string }) {
   return html`<div class="next">
     <span class="ico">→</span>
@@ -93,7 +128,7 @@ function NextStepRow({ n, onDone, teamLabels, target }: { n: NextStep; onDone: (
       ? html`<${ActionButton} n=${n} onDone=${onDone} />`
       : n.unit_display !== target
         ? html`<${IconBtn} icon="arrowRight" tip=${`Abrir ${n.unit_display}`} onClick=${() => (location.hash = `#/p/${n.unit_display}`)} />`
-        : html`<${IconBtn} icon="arrowDown" tip="Ir até esta etapa na página" onClick=${() => document.getElementById(n.ai && n.step_key === "notas" ? "ai-card" : `step-${n.step_key}`)?.scrollIntoView({ behavior: "smooth", block: "center" })} />`}
+        : html`<${IconBtn} icon="arrowDown" tip="Ir até esta etapa na página" onClick=${() => goToStep(n.ai && n.step_key === "notas" ? "ai-card" : `step-${n.step_key}`, n.step_key)} />`}
   </div>`;
 }
 
@@ -751,6 +786,8 @@ function MondaySync({ code, reload }: { code: string; reload: () => void }) {
   const [off, setOff] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ escritos: string[]; pulados: { id: string; motivo: string }[]; erros: { id: string; erro: string }[] } | null>(null);
+  // Gaveta fechada de início, como os próximos passos.
+  const [open, setOpen] = useState(false);
   const load = () => api("GET", `/api/process/${code}/monday`).then(setData).catch(() => setData(null));
   useEffect(() => {
     setResult(null);
@@ -796,11 +833,14 @@ function MondaySync({ code, reload }: { code: string; reload: () => void }) {
     return u ? `${u.item}${u.sub ? ` › ${u.sub}` : ""} · ${u.column}` : id;
   };
   return html`<div class="section card" id="monday-sync">
-    <div class="row">
+    <button class="collapse-head" aria-expanded=${open} onClick=${() => setOpen(!open)}>
       <h2 style=${{ margin: 0 }}>Atualizações para o Monday</h2>
+      <span class="chip">${data.updates.length}</span>
       <span class="spacer"></span>
-      ${data.updates.length > 0 && html`<button class="small primary with-icon" disabled=${busy || !chosen.length} onClick=${sync}><${Icon} name="send" spin=${busy} />Enviar todos marcados${chosen.length ? ` (${chosen.length})` : ""}</button>`}
-    </div>
+      <${Icon} name=${open ? "chevronDown" : "chevronRight"} />
+    </button>
+    ${open && html`<div style=${{ marginTop: "8px" }}>
+    ${data.updates.length > 0 && html`<div class="row"><span class="spacer"></span><button class="small primary with-icon" disabled=${busy || !chosen.length} onClick=${sync}><${Icon} name="send" spin=${busy} />Enviar todos marcados${chosen.length ? ` (${chosen.length})` : ""}</button></div>`}
     <p class="small muted">${data.updates.length
       ? `O Freeway tem informação mais nova que o Monday em ${data.updates.length} campo(s) dos ${data.items} item(ns) ligado(s) a este pedido, contando os subelementos. Nada é escrito até você enviar. Se uma sugestão estiver errada, clique no X: ela não volta enquanto for a mesma.`
       : `Os ${data.items} item(ns) do Monday ligados a este pedido estão em dia com o Freeway.`}${data.live === false ? " (Monday fora do ar agora: prévia sem os subelementos.)" : ""}</p>
@@ -839,6 +879,7 @@ function MondaySync({ code, reload }: { code: string; reload: () => void }) {
     html`<div class="small" style=${{ marginTop: "8px" }}>
       ${result.pulados.map((p) => html`<div class="muted">Pulado: ${label(p.id)} · ${p.motivo}</div>`)}
       ${result.erros.map((e) => html`<div style=${{ color: "var(--late)" }}>Erro: ${label(e.id)} · ${e.erro}</div>`)}
+    </div>`}
     </div>`}
   </div>`;
 }
@@ -1115,6 +1156,7 @@ function UnitPage({ data, u, me, reload }: { data: { order: OrderView; events: E
     : [];
   const isBBI = u.order_kind === "BBI";
   const canCheck = isBBI && s?.status === "entregue";
+  const track = (t: string) => u.steps.filter((x) => x.track === t);
   // Num pedido dividido, a linha do tempo mostra o que é deste frete e o que é do pedido original.
   const events = n > 1 ? data.events.filter((e) => !e.pi_number || e.pi_number === u.unit) : data.events;
   const docs = n > 1 ? data.documents.filter((d) => d.unit === u.unit || d.unit === o.process_code || !d.unit) : data.documents;
@@ -1125,7 +1167,7 @@ function UnitPage({ data, u, me, reload }: { data: { order: OrderView; events: E
         <h1 class="mono">${u.display}</h1>
         <span class="chip">${o.kind}</span>
         <${FreightChip} u=${u} />
-        ${s && html`<span class="chip">${s.status_label}</span>`}
+        ${s && s.status !== "entregue" && html`<span class="chip">${s.status_label}</span>`}
         ${o.po_status && html`<span class=${"chip" + (o.po_status === "Finalizada" ? " ok" : "")} data-tip="Status da importação na planilha. O pedido só termina quando é lançado no site.">${IMPORT_STATUS_LABEL[o.po_status] ?? o.po_status}</span>`}
         ${o.source === "manual" && html`<span class="chip">Criado no app</span>`}
         ${o.removed_at && html`<span class="chip late">Saiu da planilha</span>`}
@@ -1165,8 +1207,7 @@ function UnitPage({ data, u, me, reload }: { data: { order: OrderView; events: E
 
     <${MondaySync} code=${o.process_code} reload=${reload} />
 
-    <div class="section">
-      <div class="section-title"><h2>Desenvolvimento</h2><span class="spacer"></span><${Legend} /></div>
+    <${Sector} title="Desenvolvimento" steps=${track("desenvolvimento")} legend=${true}>
       <${DevBanner} info=${o.dev} others=${o.dev_others} />
       <div class="steps-grid">
         ${["ctr", "waitlist", "cores", "amostra_fab"].map((k) => html`<${DevStepCard} s=${by[k]} tasks=${o.dev?.tasks[k]} scope=${o.dev ? `dev:${o.dev.item_id}` : o.process_code} reload=${reload} />`)}
@@ -1183,10 +1224,9 @@ function UnitPage({ data, u, me, reload }: { data: { order: OrderView; events: E
         </${StepCard}>
       </div>
       ${o.dev && o.dev.other_tasks.length > 0 && html`<div class="card" style=${{ marginTop: "10px" }}><${TaskList} tasks=${o.dev.other_tasks} title="Outras tarefas do lançamento no Monday (fora das etapas)" /></div>`}
-    </div>
+    </${Sector}>
 
-    <div class="section">
-      <div class="section-title"><h2>Operação</h2></div>
+    <${Sector} title="Operação" steps=${track("operacao")}>
       <div class="steps-grid">
         ${u.kind === "pedido" ? card("producao") : html`<${InfoCard} s=${by.producao} />`}
         ${card("alinhamento")}
@@ -1206,20 +1246,18 @@ function UnitPage({ data, u, me, reload }: { data: { order: OrderView; events: E
               <div class="detail">Quando a planilha registrar o frete, importação, desembaraço e chegada aparecem aqui. Se o pedido for dividido em mais de um frete, cada frete vira um pedido próprio.</div></div>
             ${card("fci")}`}
       </div>
-    </div>
+    </${Sector}>
 
-    <div class="section">
-      <div class="section-title"><h2>Site</h2></div>
+    <${Sector} title="Site" steps=${track("site")}>
       <div class="steps-grid">
         <${StepCard} unit=${u.unit} orderCode=${o.process_code} freights=${n} s=${by.mockups} reload=${reload}><${MockupFiles} items=${u.items} /></${StepCard}>
         ${["cadastro_site", "cadastro_wms", "lancamento"].map(card)}
       </div>
-    </div>
+    </${Sector}>
 
-    <div class="section">
-      <div class="section-title"><h2>Marketing</h2></div>
+    <${Sector} title="Marketing" steps=${track("marketing")}>
       <div class="steps-grid">${["filmagem", "estampas", "marketing"].map(card)}</div>
-    </div>
+    </${Sector}>
 
     <div class="section card" id="step-itens">
       <div class="row"><h2 style=${{ margin: 0 }}>Itens${n > 1 ? " deste frete" : ""}</h2><span class="spacer"></span>
