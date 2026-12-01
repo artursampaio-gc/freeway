@@ -85,6 +85,17 @@ if (xlsxPath) {
   const code = JSON.parse((await env.DB.query(`SELECT process_codes FROM sample_links WHERE item_id = 's1'`, [])).rows[0].process_codes)[0];
   await call("POST", `/api/process/${code}/watch`);
   console.log(`amostras de teste em ${code}`);
+  // FCI pelo GDI: os dois primeiros itens do BBI25205 exigem FCI no WebGex; o segundo já com número.
+  {
+    const fciCodes = (await env.DB.query(`SELECT DISTINCT sku_code FROM shipment_items WHERE process_code = 'BBI25205' AND sku_code IS NOT NULL ORDER BY sku_code LIMIT 2`, [])).rows.map((r) => String(r.sku_code));
+    for (const [k, c] of fciCodes.entries()) {
+      await env.DB.exec(
+        `INSERT INTO webgex_fci (cod_webgex, base_code, sku_wms, descricao, marca, ncm, origem, exige_fci, numero_fci, percentual, updated_at) VALUES (?, ?, ?, ?, 'GOCASE_INDUSTRIALIZADO', '42029200', '5', 1, ?, ?, '2026-12-01')`,
+        [`00875680000${k}2`, c, `${c}MN`, `ITEM ${c} MN`, k ? "B2B6.E4F1.9A20" : null, k ? 31.4 : null],
+      );
+    }
+    console.log(`FCI de teste: ${fciCodes.join(", ")}`);
+  }
   // E-mails da caixa importacoes@ citando o BBI25205 (um do frete 1, um do pedido), para ver a gaveta.
   {
     const NL = String.fromCharCode(10);

@@ -18,6 +18,7 @@ import { mondayConfigured } from "./integrations/monday";
 import { setOrderHold } from "./domain/hold";
 import { autoWatch, DEV_EDITABLE, devProjects, importSkuList, launchBoards, markWatching, notifyDevChanges, refreshPoLists, refreshWaitlist, setDevWatch, syncLaunchTasks, syncMondayPeople, updateDevStep, validScope, watchedDevIds } from "./domain/dev";
 import { refreshItapeva } from "./domain/itapeva";
+import { refreshFci } from "./domain/fci";
 import { itapevaConfigured } from "./integrations/itapeva";
 import { galeriaImage } from "./integrations/galeria";
 import { galeriaPhotoKnown, refreshGaleria } from "./domain/galeria";
@@ -167,6 +168,8 @@ async function handleCron(path: string, env: Env): Promise<Response> {
   }
   if (path === "/cron/itapeva") {
     const r = await refreshItapeva(env.DB, env);
+    // Cadastro fiscal do WebGex (NCM, origem, FCI) pelo GDI: falha nele não derruba as OPs.
+    r.fci = await refreshFci(env.DB, env).catch((e) => ({ erro: (e as Error).message.slice(0, 300) }));
     console.log(`[itapeva] rotina ${JSON.stringify(r)}`);
     return json(r);
   }

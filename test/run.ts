@@ -610,6 +610,43 @@ console.log(`Produtos: ${JSON.stringify(pr)} · TX221004 Itapeva ${moove.stock.i
   await env.DB.exec(`DELETE FROM goproduct_mockups WHERE pk >= 9000`, []);
   await env.DB.exec(`DELETE FROM goproduct_parts WHERE pk >= 9000`, []);
   console.log(`Mockups: ${JSON.stringify(mr)} · ${stepOf(mu, "mockups").detail}`);
+
+  // FCI pelo GDI (cadastro do WebGex): liga pelo SKU do WMS; sem número, diz que exige; com número, o item fica com FCI.
+  {
+    let gdiCalls = 0;
+    const fciRow = (cod: string, sku: string | null, origem: string, numero: string | null) => ({
+      id: cod, cod_webgex: cod, sku_wms: sku, descricao: `ITEM ${sku ?? cod}`, marca: origem === "5" ? "GOCASE_INDUSTRIALIZADO" : "GOCASE_MATERIA_PRIMA",
+      gtin: null, ncm: "96170010", cest: null, origem, exige_fci: ["3", "5", "8"].includes(origem), numero_fci: numero,
+      percentual_conteudo_importacao: numero ? 32.5 : null, valor_parcela_importada: null, valor_saida: null, data_emissao: null, situacao: null, numero_fci_anterior: null, atualizado_em: "2026-12-01T19:45:00Z",
+    });
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input instanceof Request ? input.url : input));
+      if (url.host !== "gdi.devgogroup.com") return realFetch(input, init);
+      assert.equal(url.pathname, "/api/v1/gdi/fci");
+      assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer teste");
+      gdiCalls++;
+      const linhas = [fciRow("0087568000002", `${codes[0]}MN`, "5", null), fciRow("0084471000001", `${codes[0]}BR`, "1", null), fciRow("0087568000003", `${codes[1]}QR`, "5", "FCI-7788")];
+      // Primeira chamada: o GDI ainda carregando o cadastro (completo: false) — o Freeway chama de novo.
+      return Response.json({ ok: true, total: linhas.length, completo: gdiCalls > 1, linhas: gdiCalls > 1 ? linhas : linhas.slice(0, 1) });
+    }) as typeof fetch;
+    const { refreshFci } = await import("../src/domain/fci");
+    const fr = await refreshFci(env.DB, env);
+    assert.deepEqual([gdiCalls, fr.itens, fr.exigem_fci, fr.com_numero, fr.ligados_ao_sku, fr.completo], [2, 3, 2, 1, 3, true], JSON.stringify(fr));
+    assert.equal((await refreshFci(env.DB, env)).gravados, 0, "sem mudança no GDI, nada é regravado");
+    await call("PATCH", `/api/unit/${fu.unit}/step/fci`, { body: { done_at: null } });
+    const fv = await unitNow();
+    const c0 = fv.items.find((i: any) => String(i.code).toUpperCase() === codes[0]).status.fci;
+    const c1 = fv.items.find((i: any) => String(i.code).toUpperCase() === codes[1]).status.fci;
+    assert.ok(c0.state !== "done" && c0.detail.includes(`Exige FCI no WebGex (origem 5, até 40% importado · NCM 9617.00.10) · sem número ainda: ${codes[0]}MN`), c0.detail);
+    assert.deepEqual([c1.state, c1.detail], ["done", `FCI no WebGex: ${codes[1]}QR nº FCI-7788 · 32,5% importado`]);
+    assert.ok(stepOf(fv, "fci").detail.includes("exigem FCI pelo WebGex"), stepOf(fv, "fci").detail);
+    assert.ok(stepOf(fv, "fci").detail.startsWith(`1 de ${codes.length} itens com FCI`), stepOf(fv, "fci").detail);
+    const tools = (await import("../src/domain/chat-tools")).TOOLS as Record<string, any>;
+    assert.ok((await tools.webgex_fci.run(env.DB, env, { busca: codes[1] })).includes("FCI-7788"));
+    console.log(`FCI pelo GDI: ${JSON.stringify(fr)} · ${stepOf(fv, "fci").detail}`);
+    await env.DB.exec(`DELETE FROM step_state WHERE scope = ? AND step_key = 'fci'`, [fu.unit]);
+    await env.DB.exec(`DELETE FROM webgex_fci`, []);
+  }
   globalThis.fetch = realFetch;
 }
 

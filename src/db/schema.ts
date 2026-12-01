@@ -381,6 +381,11 @@ const MIGRATIONS: string[][] = [
     `CREATE TABLE IF NOT EXISTS email_links (email_id TEXT NOT NULL, process_code TEXT NOT NULL, pi_number TEXT NOT NULL DEFAULT '', PRIMARY KEY (email_id, process_code, pi_number))`,
     `CREATE INDEX IF NOT EXISTS email_links_process ON email_links (process_code)`,
   ],
+  [
+    // Cadastro fiscal do WebGex pelo GDI (NCM, origem, se exige FCI e, quando o WebGex expuser, a FCI), pelo código base do item.
+    `CREATE TABLE IF NOT EXISTS webgex_fci (cod_webgex TEXT PRIMARY KEY, base_code TEXT, sku_wms TEXT, descricao TEXT, marca TEXT, gtin TEXT, ncm TEXT, cest TEXT, origem TEXT, exige_fci INTEGER NOT NULL DEFAULT 0, numero_fci TEXT, percentual REAL, valor_parcela_importada REAL, valor_saida REAL, data_emissao TEXT, situacao TEXT, numero_fci_anterior TEXT, atualizado_em TEXT, row_hash TEXT, updated_at TEXT NOT NULL)`,
+    `CREATE INDEX IF NOT EXISTS webgex_fci_base ON webgex_fci (base_code)`,
+  ],
 ];
 
 let migrated = false;

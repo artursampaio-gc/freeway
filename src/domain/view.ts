@@ -11,6 +11,7 @@ import { dueText, step, trackingDelivered, trackingText, withDue } from "./stepk
 import { buildSkuList, DEV_EDITABLE, DEV_KEYS, devInfosByCode, devSteps, goproductByCode, type SkuDbRow } from "./dev";
 import { loadPalette, type Palette } from "./colors";
 import { fiscalNoteView } from "../integrations/fiscal";
+import { fciCell, fciDone, loadFci, type FciRow } from "./fci";
 
 /** Marcações das etapas editáveis do desenvolvimento: do lançamento, ou do pedido quando não há lançamento. */
 function devManualOf(rows: { step_key: string; data: string }[], orderState: Map<string, Record<string, any>> | null): Record<string, Record<string, any>> {
@@ -67,6 +68,8 @@ interface Ctx {
   goproduct: Map<string, { pk: number; thumb: boolean }>;
   /** Zips de mockups anexados no GoProduct, pelo pk do produto (o mais recente primeiro). */
   mockups: Map<number, MockupRow[]>;
+  /** Cadastro fiscal do WebGex (pelo GDI) pelo código base do item: NCM, origem, se exige FCI e o número dela. */
+  fci: Map<string, FciRow[]>;
   state: Map<string, Record<string, any>>;
   watchers: string[];
   ai: AiInsight | null;
@@ -607,6 +610,8 @@ function mockupsOf(ctx: Ctx, code: string | null): MockupRow[] {
   return pk ? ctx.mockups.get(pk) ?? [] : [];
 }
 
+const fciOf = (ctx: Ctx, code: string | null) => (code ? ctx.fci.get(code.trim().toUpperCase()) : undefined);
+
 const fmtMb = (b: number | null) => (b == null ? "" : `${(b / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB`);
 
 /** Célula de mockups com o zip do GoProduct; null quando o produto ainda não tem zip. */
@@ -702,14 +707,18 @@ function withItemStatus(ctx: Ctx, u: Unit, items: ItemView[], by: Record<string,
       const s = sig.get(i.id);
       const auto = kind === "cadastro" || kind === "lancado" ? siteCell(kind, s, arrived, st) : null;
       const zip = kind === "mockups" ? mockupCell(mockupsOf(ctx, i.code)) : null;
+      const fc = kind === "fci" ? fciCell(fciOf(ctx, i.code)) : null;
       if (zip) cells[kind] = zip;
       else if (m) cells[kind] = { state: "done", marked: true, detail: `Marcado em ${fmtDate(m.done_at, true)}${m.done_by ? ` · ${m.done_by}` : ""}` };
+      else if (fc?.state === "done") cells[kind] = fc;
       else if (kind === "wms" && info) cells[kind] = { state: "done", detail: `Cadastrado no WMS (${i.code} e variações, pela planilha de produtos)` };
       else if (auto) cells[kind] = auto;
       else if (st?.status === "na") cells[kind] = { state: "na", detail: "Não se aplica" };
       else if (st?.status === "done") cells[kind] = { state: "done", detail: `${st.label} concluído para o frete` };
       else if (st && st.status !== "todo") cells[kind] = { state: "doing", pct: share, detail: `${st.label} em andamento · ${Math.round(share * 100)}% dos itens ${kind === "mockups" ? "com mockups (ainda sem zip no GoProduct)" : "marcados"}` };
       else cells[kind] = { state: "todo", detail: st?.detail?.startsWith("Aguardando") ? st.detail : `${st?.label ?? kind}: aguardando` };
+      // Exige FCI pelo WebGex e ainda sem número: diz quais códigos, a origem e o NCM.
+      if (fc && fc.state !== "done" && cells[kind].state !== "done" && cells[kind].state !== "na") cells[kind] = { ...cells[kind], detail: `${fc.detail} · ${cells[kind].detail}` };
     }
     i.status = cells;
   }
@@ -740,8 +749,12 @@ function buildUnit(ctx: Ctx, u: Unit, os: Record<string, StepView>): UnitView {
   const sig = new Map(items.map((i) => [i.id, siteSignal(ctx, i, alinhamentoOk)]));
   const arrived = by.chegada.status === "done";
   by.cadastro_site = coverageStep("cadastro_site", items, by.cadastro_site, (i) => ctx.marks.has(`${i.id}#cadastro`) || !!sig.get(i.id)?.registered, ["cadastrado no site", "cadastrados no site"], "fabrica");
-  // FCI é por produto: marcada item a item na lista; todos marcados = etapa concluída.
-  by.fci = coverageStep("fci", items, by.fci, (i) => ctx.marks.has(`${i.id}#fci`), ["com FCI", "com FCI"], "manual");
+  // FCI é por produto: marcada item a item na lista ou com o número no WebGex; todos = etapa concluída.
+  by.fci = coverageStep("fci", items, by.fci, (i) => ctx.marks.has(`${i.id}#fci`) || fciDone(fciOf(ctx, i.code)), ["com FCI", "com FCI"], items.some((i) => !ctx.marks.has(`${i.id}#fci`)) ? "webgex" : "manual");
+  if (by.fci.status !== "done" && by.fci.status !== "na") {
+    const need = items.filter((i) => fciOf(ctx, i.code)?.some((r) => r.exige_fci)).length;
+    if (need) by.fci = { ...by.fci, detail: [by.fci.detail, `${need === items.length ? (need === 1 ? "o item exige" : `os ${need} itens exigem`) : `${need} de ${items.length} itens exigem`} FCI pelo WebGex`].filter(Boolean).join(" · ") };
+  }
   by.cadastro_wms = coverageStep("cadastro_wms", items, by.cadastro_wms, (i) => ctx.marks.has(`${i.id}#wms`) || !!(i.code && ctx.products.has(i.code)), ["cadastrado no WMS", "cadastrados no WMS"], "produtos");
   by.lancamento = lancamento(ctx, u, by, items, sig, arrived);
   by.filmagem = filmagem(ctx, u);
@@ -1001,6 +1014,7 @@ export async function loadViews(db: DB, codes: string[], viewer?: string): Promi
     }
   }
   const skuGp = await goproductByCode(db, [...skuRows.map((r) => r.code ?? ""), ...gpCodes]);
+  const fciMap = await loadFci(db, gpLookup);
   const palette = await loadPalette(db);
   // Marcas dos itens que vêm da lista de SKUs ("sku:<id>"), antes dos itens da planilha.
   const skuIds = skuRows.map((r) => `sku:${r.id}`);
@@ -1054,6 +1068,7 @@ export async function loadViews(db: DB, codes: string[], viewer?: string): Promi
       factory: factoryMap,
       goproduct: gpMap,
       mockups: mockupMap,
+      fci: fciMap,
       state,
       watchers: w,
       ai: aiBy.get(code) ?? null,

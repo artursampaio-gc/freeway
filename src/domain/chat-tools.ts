@@ -1,5 +1,5 @@
 import type { DB, Env } from "../env";
-import { all, todayBR } from "../db/q";
+import { all, one, todayBR } from "../db/q";
 import { gdiGet, itapevaConfigured } from "../integrations/itapeva";
 import { DESTINATION_LABEL, displayPi, fmtDate, fmtQty, IMPORT_STATUS_LABEL, SHIPMENT_STATUS_LABEL } from "../shared/labels";
 import type { OrderView, UnitView } from "../shared/types";
@@ -148,6 +148,27 @@ export const TOOLS: Record<string, Tool> = {
       const q = str(a.busca).toLowerCase();
       const hit = q ? rows.filter((x) => JSON.stringify(x).toLowerCase().includes(q)) : rows;
       return `${hit.length} itens${q ? ` com "${q}"` : ""}:\n${hit.slice(0, 60).map((x) => JSON.stringify(x)).join("\n")}`;
+    },
+  },
+  webgex_fci: {
+    doc: `webgex_fci {busca}: cadastro fiscal do WebGex (itens com estoque em Itapeva, pelo GDI): código WebGex, SKU WMS, NCM, origem, se exige FCI (origem 3/5/8) e número/% da FCI quando o WebGex expuser (hoje vêm vazios). Busca por SKU (TR004015), código WebGex ou descrição; sem busca, o resumo.`,
+    async run(db, _env, a) {
+      const q = str(a.busca);
+      const sum = await one<{ n: number; exige: number; com_numero: number; ligados: number; at: string | null }>(
+        db,
+        `SELECT COUNT(*) AS n, SUM(exige_fci) AS exige, SUM(CASE WHEN exige_fci = 1 AND numero_fci IS NOT NULL THEN 1 ELSE 0 END) AS com_numero,
+                SUM(CASE WHEN base_code IS NOT NULL THEN 1 ELSE 0 END) AS ligados, MAX(updated_at) AS at FROM webgex_fci`,
+      );
+      const head = `${sum?.n ?? 0} códigos no cadastro · ${sum?.exige ?? 0} exigem FCI · ${sum?.com_numero ?? 0} com número · ${sum?.ligados ?? 0} ligados a um SKU · lido em ${sum?.at ?? "nunca"}`;
+      if (!q) return head;
+      const like = `%${q}%`;
+      const rows = await all(
+        db,
+        `SELECT cod_webgex, sku_wms, base_code, descricao, ncm, origem, exige_fci, numero_fci, percentual, situacao FROM webgex_fci
+          WHERE base_code = ? OR sku_wms LIKE ? OR cod_webgex LIKE ? OR descricao LIKE ? ORDER BY exige_fci DESC, sku_wms LIMIT 60`,
+        [q.toUpperCase(), like.toUpperCase(), like, like.toUpperCase()],
+      );
+      return [head, `${rows.length} códigos com "${q}":`, ...rows.map((r) => JSON.stringify(r))].join("\n");
     },
   },
   itapeva_romaneios: {
