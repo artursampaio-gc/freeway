@@ -2,7 +2,7 @@ import { render, type ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { NotificationView } from "../src/shared/types";
 import { displayPi, fmtDate, IMPORT_STATUS_LABEL, PRODUCTION_STATUS_LABEL } from "../src/shared/labels";
-import { api, attempt, Empty, html, linkify, type Me, toast, Toast, useHash, utcToBr, when } from "./core";
+import { api, apiQuiet, attempt, Empty, html, linkify, type Me, toast, Toast, useHash, utcToBr, when } from "./core";
 import { Icon, IconBtn, type IconName } from "./icons";
 import { Home, ProcessRoute } from "./process";
 import { DevList, DevRoute } from "./dev";
@@ -552,7 +552,7 @@ function App() {
         setMe(m);
         setErr(null);
         // Leitura da base da fábrica em segundo plano (o servidor só lê de fato a cada 30 min).
-        api("POST", "/api/factory/refresh").catch(() => {});
+        apiQuiet("POST", "/api/factory/refresh").catch(() => {});
       })
       .catch((e) => setErr(e.message));
   useEffect(() => {

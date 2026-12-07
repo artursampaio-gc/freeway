@@ -707,8 +707,10 @@ async function api(request: Request, env: Env, user: string, path: string): Prom
   throw new HttpError(404, "Rota não encontrada");
 }
 
+let runtimeLogged = false;
+
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: { waitUntil?: (p: Promise<unknown>) => void }): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
     const reqId = request.headers.get("x-godeploy-request-id");
@@ -728,9 +730,23 @@ export default {
           console.log(`[client-error] reqId=${reqId} user=${user} ${(await request.text()).slice(0, 2000)}`);
           return json({ ok: true });
         }
+        const started = Date.now();
         const res = await api(request, env, user, path);
-        // Avisos criados por esta alteração saem no Slack na hora (o resto, na próxima rotina).
-        if (request.method !== "GET") await flushSlack(env, 10);
+        if (request.method !== "GET") {
+          // Avisos criados por esta alteração saem no Slack na hora (o resto, na próxima rotina). Mandar
+          // (achar a pessoa, subir a foto, postar) leva segundos: com waitUntil sai depois da resposta,
+          // e o clique não fica esperando; sem ele, sai antes, como era.
+          const took = Date.now() - started;
+          if (!runtimeLogged) {
+            runtimeLogged = true;
+            console.log(`[runtime] waitUntil ${ctx?.waitUntil ? "disponível: Slack depois da resposta" : "ausente: Slack antes da resposta"}`);
+          }
+          const slack = flushSlack(env, 10);
+          if (ctx?.waitUntil) ctx.waitUntil(slack);
+          else await slack;
+          const total = Date.now() - started;
+          if (total > 1500) console.log(`[lento] ${request.method} ${path}: ${total} ms (ação ${took} ms, Slack ${ctx?.waitUntil ? "em segundo plano" : `${total - took} ms`})`);
+        }
         return res;
       }
       return new Response("Not found", { status: 404 });

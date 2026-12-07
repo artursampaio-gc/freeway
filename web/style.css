@@ -134,6 +134,14 @@ h2 + .ai-icon, .ai-icon.big { width: 20px; height: 20px; }
 .icon { width: 16px; height: 16px; flex: none; display: block; }
 .icon.spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+/* Ação em andamento: o botão clicado gira e não aceita outro clique; uma faixa corre no topo. */
+button.is-busy { position: relative; pointer-events: none; cursor: progress; color: transparent !important; --busy: var(--text-2); }
+button.primary.is-busy { --busy: #fff; }
+button.is-busy > * { visibility: hidden; }
+button.is-busy::after { content: ""; position: absolute; inset: 0; margin: auto; width: 14px; height: 14px; box-sizing: border-box; border: 2px solid var(--busy); border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
+html.saving, html.saving * { cursor: progress; }
+html.saving body::before { content: ""; position: fixed; top: 0; left: 0; z-index: 1000; height: 3px; width: 40%; background: var(--accent); border-radius: 0 2px 2px 0; animation: saving-bar 1.1s ease-in-out infinite; }
+@keyframes saving-bar { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
 button.icon-btn { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; }
 button.icon-btn.primary { color: #fff; }
 button.icon-btn.ghost { color: var(--text-2); }

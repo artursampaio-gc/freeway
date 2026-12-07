@@ -2,7 +2,7 @@ import { type ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { DevProjectView, EventView, FiscalNoteView, ItemCell, ItemKind, ItemView, NextStep, OrderView, SampleView, Situacao, StepView, UnitView } from "../src/shared/types";
 import { APPROVAL_LABEL, DESTINATION_LABEL, fmtDate, fmtQty, IMPORT_STATUS_LABEL, PRODUCTION_STATUS_LABEL, SITUACAO_LABEL } from "../src/shared/labels";
-import { api, attempt, Bar, Empty, fillWidth, HealthChip, html, Legend, type Me, pct, STATUS_CHIP, StatusChip, todayIso, toast, Tracks, when } from "./core";
+import { api, apiQuiet, attempt, Bar, Empty, fillWidth, HealthChip, html, Legend, type Me, pct, STATUS_CHIP, StatusChip, todayIso, toast, Tracks, when } from "./core";
 import { AiIcon, Icon, IconBtn } from "./icons";
 import { DevBanner, DevCard, DevStepCard, SkuCard, TaskList } from "./dev";
 import type { EmailView } from "../src/domain/emails";
@@ -934,7 +934,8 @@ function AiCard({ order, u, me, reload }: { order: OrderView; u: UnitView; me: M
   const runAi = async (force: boolean) => {
     setBusy(true);
     try {
-      const r = await api("POST", `/api/process/${code}/ia`, { force });
+      // A leitura automática ao abrir o pedido é de fundo; o botão de atualizar mostra carregando.
+      const r = await (force ? api : apiQuiet)("POST", `/api/process/${code}/ia`, { force });
       setErr(r.error);
       if (r.called) reload();
     } catch (e) {

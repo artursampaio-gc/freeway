@@ -14,7 +14,77 @@ function reportError(message: string) {
 window.addEventListener("error", (e) => reportError(`${e.message} @ ${e.filename}:${e.lineno}`));
 window.addEventListener("unhandledrejection", (e) => reportError(`unhandled: ${(e.reason as Error)?.stack ?? e.reason}`));
 
+// Ações (POST, PATCH, DELETE): o botão clicado fica carregando, e não aceita outro clique, até a
+// alteração e a recarga da tela que vem logo depois terminarem; o topo da página mostra uma faixa.
+let lastClick: { el: HTMLElement; at: number } | null = null;
+document.addEventListener(
+  "click",
+  (e) => {
+    const el = (e.target as Element | null)?.closest?.("button");
+    if (el) lastClick = { el: el as HTMLElement, at: Date.now() };
+  },
+  true,
+);
+const gets = new Set<Promise<unknown>>();
+const sending = new Map<string, Promise<unknown>>();
+let busy = 0;
+const busyEls = new Set<HTMLElement>();
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function asAction<T>(run: () => Promise<T>): Promise<T> {
+  const el = lastClick && Date.now() - lastClick.at < 1500 && lastClick.el.isConnected ? lastClick.el : null;
+  lastClick = null;
+  busy++;
+  document.documentElement.classList.add("saving");
+  if (el) {
+    busyEls.add(el);
+    el.classList.add("is-busy");
+    el.setAttribute("aria-busy", "true");
+  }
+  try {
+    return await run();
+  } finally {
+    // A tela recarrega logo depois da alteração: espera essa recarga (no máximo 15 s) para soltar o botão.
+    void (async () => {
+      await sleep(250);
+      const until = Date.now() + 15000;
+      while (gets.size && Date.now() < until) await Promise.race([Promise.allSettled([...gets]), sleep(until - Date.now())]);
+      if (--busy > 0) return;
+      document.documentElement.classList.remove("saving");
+      for (const b of busyEls) {
+        b.classList.remove("is-busy");
+        b.removeAttribute("aria-busy");
+      }
+      busyEls.clear();
+    })();
+  }
+}
+
 export async function api<T = any>(method: string, path: string, body?: unknown, raw?: BodyInit): Promise<T> {
+  if (method === "GET") {
+    const p = request<T>(method, path, body, raw);
+    gets.add(p);
+    p.finally(() => gets.delete(p)).catch(() => {});
+    return p;
+  }
+  // O mesmo pedido já em andamento (clique duplo, Enter repetido): devolve o que já está indo.
+  const key = raw ? null : `${method} ${path} ${body === undefined ? "" : JSON.stringify(body)}`;
+  const same = key ? sending.get(key) : undefined;
+  if (same) return same as Promise<T>;
+  const p = asAction(() => request<T>(method, path, body, raw));
+  if (key) {
+    sending.set(key, p);
+    p.finally(() => sending.delete(key)).catch(() => {});
+  }
+  return p;
+}
+
+/** Chamada de fundo (sem clique de ninguém): não mostra carregando. */
+export function apiQuiet<T = any>(method: string, path: string, body?: unknown): Promise<T> {
+  return request<T>(method, path, body);
+}
+
+async function request<T>(method: string, path: string, body?: unknown, raw?: BodyInit): Promise<T> {
   const res = await fetch(path, {
     method,
     headers: raw ? { "Content-Type": "application/octet-stream" } : body !== undefined ? { "Content-Type": "application/json" } : {},
