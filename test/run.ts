@@ -1350,6 +1350,82 @@ console.log(`Perguntar: ${ch3.answer.replace(/\n/g, " | ")}`);
 }
 
 {
+  // Perguntas por mensagem direta ao app Freeway no Slack (rotina de 1 minuto).
+  const { answerSlackDms, toMrkdwn } = await import("../src/domain/slack-dm");
+  const realFetch = globalThis.fetch;
+  const now = Math.floor(Date.now() / 1000);
+  const history: Record<string, any[]> = {
+    D_ME: [
+      { ts: `${now - 600}.000100`, user: "U_ME", text: "pergunta antiga, antes de ligar" },
+      { ts: `${now - 30}.000100`, bot_id: "B1", text: "aviso do Freeway" },
+      { ts: `${now - 5}.000100`, user: "U_ME", text: "como está o BBI25205?" },
+    ],
+    D_X: [{ ts: `${now - 5}.000200`, user: "U_X", text: "oi" }],
+  };
+  const posts: { channel: string; text: string }[] = [];
+  let listError: Record<string, string> | null = null;
+  let seq = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input instanceof Request ? input.url : input));
+    if (url.host !== "slack.com") return realFetch(input, init);
+    const p = new URLSearchParams(String(init?.body));
+    if (url.pathname === "/api/conversations.list")
+      return Response.json(listError ? { ok: false, ...listError } : { ok: true, channels: [{ id: "D_ME", user: "U_ME" }, { id: "D_X", user: "U_X" }, { id: "D_SB", user: "USLACKBOT" }] });
+    if (url.pathname === "/api/conversations.history") {
+      const oldest = Number(p.get("oldest"));
+      return Response.json({ ok: true, messages: (history[p.get("channel")!] ?? []).filter((m) => Number(m.ts) > oldest).reverse() });
+    }
+    if (url.pathname === "/api/users.info") {
+      const email = p.get("user") === "U_ME" ? ME : "fora.do.freeway@gocase.com";
+      return Response.json({ ok: true, user: { id: p.get("user"), profile: { email } } });
+    }
+    if (url.pathname === "/api/chat.postMessage") {
+      const ts = `${now + ++seq}.000000`; // horário do Slack: sempre crescente
+      posts.push({ channel: p.get("channel")!, text: p.get("text")! });
+      history[p.get("channel")!]?.push({ ts, bot_id: "B1", text: p.get("text") });
+      return Response.json({ ok: true, ts });
+    }
+    return Response.json({ ok: false, error: "unknown_method" });
+  }) as typeof fetch;
+  env.SLACK_BOT_TOKEN = "xoxb-teste";
+  try {
+    const r1 = await answerSlackDms(env.DB, env);
+    assert.equal(r1.conversas, 2, "conversas diretas do app, sem o Slackbot");
+    assert.equal(r1.respondidas, 1);
+    assert.equal(r1.sem_acesso, 1);
+    const mine = posts.filter((x) => x.channel === "D_ME");
+    assert.equal(mine.length, 1, "uma resposta, só para a pergunta nova (a antiga e o aviso do bot ficam de fora)");
+    assert.match(mine[0].text, /<https:\/\/freeway\.devgogroup\.com\/#\/p\/BBI25205\|BBI25205>/, "código do pedido vira link");
+    assert.match(posts.find((x) => x.channel === "D_X")!.text, /abra o Freeway uma vez/, "quem nunca entrou no Freeway não recebe dados");
+    const r2 = await answerSlackDms(env.DB, env);
+    assert.equal(r2.respondidas, 0, "a mesma pergunta não é respondida de novo");
+    assert.equal(posts.length, 2);
+    history.D_ME.push({ ts: `${now + ++seq}.000100`, user: "U_ME", text: "e o frete 2?" });
+    await answerSlackDms(env.DB, env);
+    assert.equal(posts.filter((x) => x.channel === "D_ME").length, 2, "responde a continuação");
+    const log = (await env.DB.query(`SELECT role FROM slack_dm_log WHERE channel = 'D_ME' ORDER BY ts`, [])).rows.map((x: any) => x.role);
+    assert.deepEqual(log, ["user", "assistant", "user", "assistant"], "histórico da conversa guardado");
+    assert.equal(toMrkdwn("**Atenção** <!channel> & [ver](https://x.com/a?b=1)"), "*Atenção* &lt;!channel&gt; &amp; <https://x.com/a?b=1|ver>", "sem menções e com links do Slack");
+    // Sem as permissões novas no app do Slack: para e mostra o que falta na Configuração.
+    listError = { error: "missing_scope", needed: "im:read", provided: "chat:write,users:read,users:read.email" };
+    await env.DB.exec(`DELETE FROM settings WHERE key = 'slack_dm_list_at'`, []);
+    const r3 = await answerSlackDms(env.DB, env);
+    assert.match(String(r3.parou), /falta a permissão im:history, im:read/);
+    const st = await call("GET", "/api/slack");
+    assert.match(st.dm_error, /im:history, im:read/);
+    assert.equal(st.dm_answered_7d, 3);
+    listError = null;
+    await env.DB.exec(`DELETE FROM settings WHERE key = 'slack_dm_list_at'`, []);
+    await answerSlackDms(env.DB, env);
+    assert.equal((await call("GET", "/api/slack")).dm_error, null, "volta sozinho depois de corrigir");
+    console.log("Slack: perguntas por mensagem direta respondidas ok");
+  } finally {
+    globalThis.fetch = realFetch;
+    delete env.SLACK_BOT_TOKEN;
+  }
+}
+
+{
   // MCP só leitura em /_mcp
   const rpc = async (method: string, params: unknown, user: string | null = ME) => {
     const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json, text/event-stream" };

@@ -333,6 +333,8 @@ interface SlackInfo {
   app_error: string | null;
   /** Sem a permissão files:write, os avisos saem sem a foto do produto. */
   files_off?: string | null;
+  dm_error?: string | null;
+  dm_answered_7d?: number;
 }
 
 /** Avisos no Slack: cada pessoa liga ou desliga para si e pode mandar uma mensagem de teste. */
@@ -364,10 +366,12 @@ function SlackCard({ me }: { me: Me }) {
               <span class="spacer"></span>
               <${IconBtn} icon="send" disabled=${busy} tip="Mandar uma mensagem de teste para mim no Slack" onClick=${test} />
             </div>
+            <p class="small muted" style=${{ marginTop: "8px" }}>Você também pode mandar perguntas para o app Freeway no Slack (aba Mensagens, como mensagem nova): ele responde em até 1 minuto, com as mesmas consultas do Perguntar.</p>
             ${info.app_error && html`<p class="small" style=${{ color: "var(--late)", marginTop: "8px" }}>Os envios pararam: ${info.app_error}.</p>`}
+            ${info.dm_error && html`<p class="small" style=${{ color: "var(--risk)", marginTop: "8px" }}>As respostas por mensagem estão paradas: ${info.dm_error}.</p>`}
             ${info.files_off && html`<p class="small" style=${{ color: "var(--risk)", marginTop: "8px" }}>Os avisos saem como cartão, mas ${info.files_off}.</p>`}
             ${me.isAdmin &&
-            html`<p class="small faint" style=${{ marginTop: "8px" }}>Últimos 7 dias: ${info.sent_7d} mensagem(ns) enviada(s)${info.failed_7d ? ` · ${info.failed_7d} sem envio (último: ${info.last_error})` : ""}.</p>`}`}
+            html`<p class="small faint" style=${{ marginTop: "8px" }}>Últimos 7 dias: ${info.sent_7d} mensagem(ns) enviada(s)${info.failed_7d ? ` · ${info.failed_7d} sem envio (último: ${info.last_error})` : ""} · ${info.dm_answered_7d ?? 0} pergunta(s) respondida(s) por mensagem.</p>`}`}
   </div>`;
 }
 

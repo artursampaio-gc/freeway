@@ -386,6 +386,11 @@ const MIGRATIONS: string[][] = [
     `CREATE TABLE IF NOT EXISTS webgex_fci (cod_webgex TEXT PRIMARY KEY, base_code TEXT, sku_wms TEXT, descricao TEXT, marca TEXT, gtin TEXT, ncm TEXT, cest TEXT, origem TEXT, exige_fci INTEGER NOT NULL DEFAULT 0, numero_fci TEXT, percentual REAL, valor_parcela_importada REAL, valor_saida REAL, data_emissao TEXT, situacao TEXT, numero_fci_anterior TEXT, atualizado_em TEXT, row_hash TEXT, updated_at TEXT NOT NULL)`,
     `CREATE INDEX IF NOT EXISTS webgex_fci_base ON webgex_fci (base_code)`,
   ],
+  [
+    // Perguntas por mensagem direta ao app Freeway no Slack: as conversas lidas (até onde) e o histórico curto de cada uma.
+    `CREATE TABLE IF NOT EXISTS slack_dm (channel TEXT PRIMARY KEY, slack_user TEXT NOT NULL, email TEXT, last_ts TEXT NOT NULL, last_msg_at TEXT, checked_at TEXT)`,
+    `CREATE TABLE IF NOT EXISTS slack_dm_log (channel TEXT NOT NULL, ts TEXT NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (channel, ts, role))`,
+  ],
 ];
 
 let migrated = false;

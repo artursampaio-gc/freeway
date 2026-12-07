@@ -32,6 +32,7 @@ import { chat } from "./domain/chat";
 import { dismissUpdates, pendingUpdates, restoreUpdates, syncMonday } from "./domain/monday-sync";
 import { refreshProducts } from "./domain/products";
 import { sendSlack, slackStatus, testSlack } from "./domain/slack";
+import { answerSlackDms, slackDmStatus } from "./domain/slack-dm";
 import { slackConfigured } from "./integrations/slack";
 import { boardList, refreshMonday, selectedBoards, setSelectedBoards } from "./domain/monday";
 import { fetchSheetTabs, sheetsConfigured } from "./sheet/google";
@@ -99,6 +100,21 @@ async function handleCron(path: string, env: Env): Promise<Response> {
     const notas = await refreshFiscalNotes(env.DB, env).catch((e) => ({ erro: (e as Error).message }));
     if (notas) console.log(`[fiscal] notas ${JSON.stringify(notas)}`);
     return json(rest);
+  }
+  if (path === "/cron/minuto") {
+    // Perguntas por mensagem direta ao app no Slack.
+    const r: Record<string, unknown> = await answerSlackDms(env.DB, env);
+    if (Number(r.perguntas) || r.parou) console.log(`[slack-dm] ${JSON.stringify(r)}`);
+    // Regras de prazo uma vez por dia, a partir das 11:00 UTC: a rotina diária própria deu lugar a esta
+    // (o GoDeploy aceita até 10 rotinas por app). Marca antes de rodar para nunca rodar duas vezes no dia.
+    const today = new Date().toISOString().slice(0, 10);
+    const last = await one<{ value: string }>(env.DB, `SELECT value FROM settings WHERE key = 'regras_dia'`);
+    if (new Date().getUTCHours() >= 11 && last?.value !== today) {
+      await run(env.DB, `INSERT INTO settings (key, value) VALUES ('regras_dia', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [today]);
+      r.regras = await runTimeRules(env.DB);
+      console.log(`[regras] notificações=${r.regras}`);
+    }
+    return json(r);
   }
   if (path === "/cron/fedex") {
     const r = await refreshFedex(env.DB, env);
@@ -231,7 +247,7 @@ async function api(request: Request, env: Env, user: string, path: string): Prom
 
   // Slack: preferência de cada pessoa, mensagem de teste e o que saiu nos últimos 7 dias.
   if (path === "/api/slack" && method === "GET") {
-    return json(await slackStatus(db, env, user));
+    return json({ ...(await slackStatus(db, env, user)), ...(await slackDmStatus(db)) });
   }
   if (path === "/api/slack" && method === "POST") {
     const on = (await body()).on !== false;

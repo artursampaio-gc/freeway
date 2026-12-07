@@ -7,6 +7,8 @@ import type { Env } from "../env";
 export const SLACK_SCOPES = ["chat:write", "users:read", "users:read.email"];
 /** Permissão opcional: a foto do produto no cartão do aviso. */
 export const SLACK_FILES_SCOPE = "files:write";
+/** Permissões para ler as mensagens diretas que as pessoas mandam ao app (perguntas). */
+export const SLACK_DM_SCOPES = ["im:history", "im:read"];
 
 export const slackConfigured = (env: Env): boolean => !!env.SLACK_BOT_TOKEN;
 
@@ -26,7 +28,7 @@ export class SlackError extends Error {
   }
 }
 
-async function slackApi(env: Env, method: string, body: Record<string, string>): Promise<Record<string, any>> {
+export async function slackApi(env: Env, method: string, body: Record<string, string>): Promise<Record<string, any>> {
   const res = await fetch(`https://slack.com/api/${method}`, {
     method: "POST",
     headers: { Authorization: `Bearer ${env.SLACK_BOT_TOKEN?.trim()}`, "Content-Type": "application/x-www-form-urlencoded; charset=utf-8" },
@@ -87,17 +89,17 @@ export function slackErrorInfo(env: Env, e: unknown): SlackErrorInfo {
 }
 
 /** Erro do Slack em português, para a tela e o registro. */
-export function slackErrorText(code: string | SlackErrorInfo): string {
+export function slackErrorText(code: string | SlackErrorInfo, scopes: string[] = SLACK_SCOPES): string {
   const i = typeof code === "string" ? { code } : code;
   if (i.code === "missing_scope" || i.code === "not_allowed_token_type") {
     if (i.kind && i.kind !== "bot")
       return `o token gravado no GoDeploy não é o do bot (começa com ${i.kind === "usuario" ? "xoxp-" : i.kind === "app" ? "xapp-" : "outro prefixo"}); grave o "Bot User OAuth Token", que começa com xoxb-`;
     if (i.needed) {
       const have = (i.provided ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-      const missing = SLACK_SCOPES.filter((s) => !have.includes(s));
+      const missing = scopes.filter((s) => !have.includes(s));
       return `falta a permissão ${missing.length ? missing.join(", ") : i.needed} no app do Slack (o token tem: ${have.length ? have.join(", ") : "nenhuma"}); adicione em OAuth & Permissions → Bot Token Scopes, reinstale o app e grave o token novo`;
     }
-    return `falta permissão no app do Slack (${SLACK_SCOPES.join(", ")})`;
+    return `falta permissão no app do Slack (${scopes.join(", ")})`;
   }
   const map: Record<string, string> = {
     not_authed: "token do Slack ausente",
