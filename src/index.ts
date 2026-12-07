@@ -19,6 +19,8 @@ import { setOrderHold } from "./domain/hold";
 import { autoWatch, DEV_EDITABLE, devProjects, importSkuList, launchBoards, markWatching, notifyDevChanges, refreshPoLists, refreshWaitlist, setDevWatch, syncLaunchTasks, syncMondayPeople, updateDevStep, validScope, watchedDevIds } from "./domain/dev";
 import { refreshItapeva } from "./domain/itapeva";
 import { refreshFci } from "./domain/fci";
+import { mcp } from "./domain/mcp";
+import { handleMcp } from "./mcp/shim";
 import { itapevaConfigured } from "./integrations/itapeva";
 import { galeriaImage } from "./integrations/galeria";
 import { galeriaPhotoKnown, refreshGaleria } from "./domain/galeria";
@@ -716,6 +718,8 @@ export default {
     const reqId = request.headers.get("x-godeploy-request-id");
     try {
       await migrate(env.DB);
+      // MCP só leitura (GoDeploy cuida do login e manda o e-mail de quem chama).
+      if (path === "/_mcp") return handleMcp(request, env as unknown as Record<string, unknown>, mcp);
       if (path.startsWith("/cron/")) {
         if (request.method !== "POST" || !(await verifyCron(request, env))) return new Response("forbidden", { status: 403 });
         const res = await handleCron(path, env);

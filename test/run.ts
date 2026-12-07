@@ -1349,6 +1349,34 @@ console.log(`Perguntar: ${ch3.answer.replace(/\n/g, " | ")}`);
   console.log("Galeria de Lançamentos: fotos, números e ligação ao Monday ok");
 }
 
+{
+  // MCP só leitura em /_mcp
+  const rpc = async (method: string, params: unknown, user: string | null = ME) => {
+    const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json, text/event-stream" };
+    if (user) headers["x-godeploy-user-email"] = user;
+    const res = await worker.fetch(new Request("https://abc12345.devgogroup.com/_mcp", { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }), env);
+    return (await res.json()) as any;
+  };
+  const init = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "teste", version: "1" } });
+  assert.equal(init.result.serverInfo.name, "freeway");
+  const list = await rpc("tools/list", {});
+  const names = list.result.tools.map((t: any) => t.name);
+  for (const n of ["pedido", "buscar_pedidos", "fretes", "webgex_fci", "monday", "seguindo", "meus_proximos_passos", "notificacoes"]) assert.ok(names.includes(n), `MCP tem ${n}`);
+  assert.ok(list.result.tools.every((t: any) => t.inputSchema?.type === "object" && !/^\w+ \{/.test(t.description)), "esquemas e descrições limpas");
+  const text = (r: any) => r.result.content.map((c: any) => c.text).join("");
+  const ped = await rpc("tools/call", { name: "pedido", arguments: { codigo: "BBI25205" } });
+  assert.ok(text(ped).includes("BBI25205"), "pedido pelo MCP");
+  const seg = await rpc("tools/call", { name: "seguindo", arguments: {} });
+  assert.ok(text(seg).includes("BBI25205"), "pedidos seguidos de quem chama");
+  const passos = await rpc("tools/call", { name: "meus_proximos_passos", arguments: {} });
+  assert.ok(text(passos).includes("Seus times"), "próximos passos");
+  const notif = await rpc("tools/call", { name: "notificacoes", arguments: { limite: 5 } });
+  assert.ok(!notif.result.isError, "notificações");
+  const anon = await rpc("tools/call", { name: "seguindo", arguments: {} }, null);
+  assert.equal(anon.result.isError, true, "sem login não lê");
+  console.log(`MCP: ${names.length} ferramentas, só leitura ok`);
+}
+
 const cronAi = await worker.fetch(new Request("https://abc12345.devgogroup.com/cron/ia", { method: "POST" }), env);
 assert.equal(cronAi.status, 403, "rota de cron sem assinatura é recusada");
 const me = await call("GET", "/api/me");
