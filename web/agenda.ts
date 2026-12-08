@@ -22,9 +22,9 @@ interface AgendaFilters {
 }
 
 const GROUPS: [Group, string, string][] = [
-  ["logistica", "Logística", "Embarque, chegada ao porto, DUIMP, SEFAZ e entrega no CD (planilha de importação)"],
-  ["prazo", "Prazos das etapas", "Prazo de cada etapa ainda aberta do pedido (produção, FCI, mockups, lançamento…)"],
-  ["tarefa", "Tarefas de desenvolvimento", "Tarefas dos lançamentos no Monday (quadros Launches)"],
+  ["logistica", "Logística", "Embarque, porto, DUIMP, SEFAZ e entrega"],
+  ["prazo", "Prazos das etapas", "Prazos das etapas abertas"],
+  ["tarefa", "Tarefas de desenvolvimento", "Tarefas dos Launches no Monday"],
 ];
 const TRACKS: [Track, string][] = [
   ["desenvolvimento", "Desenvolvimento"],

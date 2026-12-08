@@ -102,7 +102,7 @@ function CopyText({ text, tip }: { text: string; tip: string }) {
     }
     toast(ok ? `Copiado: ${text}` : "Não deu para copiar", !ok);
   };
-  return html`<button type="button" class="copy-text" data-tip=${`${tip} · clique para copiar`} aria-label=${`Copiar ${text}`} onClick=${copy}>${text}</button>`;
+  return html`<button type="button" class="copy-text" data-tip=${`${tip} · copiar`} aria-label=${`Copiar ${text}`} onClick=${copy}>${text}</button>`;
 }
 
 /** Cores definidas (do app, do GoProduct ou da PO) e as mais votadas na waitlist. */
@@ -177,11 +177,11 @@ export function DevStepCard({ s, tasks, wide = false, scope, reload, children }:
           <div class="row"><${IconBtn} icon="check" variant="primary" type="submit" tip="Salvar" /><${IconBtn} icon="x" variant="ghost" tip="Cancelar" onClick=${() => setEditing(false)} /></div>
         </form>`
       : html`<div class="actions">
-          ${s.status !== "na" && html`<${IconBtn} icon="pencil" tip=${`Editar ${s.label.toLowerCase()} (prazo, link, observação${s.key === "cores" ? ", cores" : ""})`} onClick=${open} />`}
+          ${s.status !== "na" && html`<${IconBtn} icon="pencil" tip=${`Editar ${s.label.toLowerCase()}`} onClick=${open} />`}
           ${s.status !== "done" && s.status !== "na" && html`<${IconBtn} icon="checkCircle" tip="Concluir hoje" onClick=${() => patch({ done_at: todayIso() }, "Concluído")} />`}
           ${RERUN_LABEL[s.key] && s.status === "done" && html`<button class="small with-icon" onClick=${() => patch({ rerun_at: todayIso() }, "Rodando de novo")}><${Icon} name="refresh" />${RERUN_LABEL[s.key]}</button>`}
           ${(d.done_at || rerunning) && html`<${IconBtn} icon="reopen" variant="ghost" tip=${rerunning ? "Cancelar a nova rodada" : "Desfazer a conclusão no app"} onClick=${() => patch(rerunning ? { rerun_at: null } : { done_at: null }, "Desfeito")} />`}
-          <${IconBtn} icon="ban" variant=${d.na ? "on" : "ghost"} tip=${d.na ? "Não se aplica. Clique para voltar a valer" : "Marcar como não se aplica"} onClick=${() => patch({ na: !d.na }, d.na ? "Etapa reativada" : "Marcada como não se aplica")} />
+          <${IconBtn} icon="ban" variant=${d.na ? "on" : "ghost"} tip=${d.na ? "Não se aplica · clique para voltar" : "Marcar como não se aplica"} onClick=${() => patch({ na: !d.na }, d.na ? "Etapa reativada" : "Marcada como não se aplica")} />
         </div>`)}
   </div>`;
 }
@@ -249,7 +249,7 @@ export function SkuCard({ skus, reload }: { skus: SkuListView; reload: () => voi
                 <td>${r.code
                   ? r.goproduct
                     ? html`<a class="ok-text" href=${`https://goproduct.gogroupbr.com/web/part/${r.goproduct_pk}/details`} target="_blank" rel="noopener" data-tip="Cadastrado no GoProduct · abrir">✓ GoProduct</a>`
-                    : html`<span class="risk-text" data-tip="Ainda não está no GoProduct (catálogo lido 1×/dia)">falta</span>`
+                    : html`<span class="risk-text" data-tip="Ainda não está no GoProduct">falta</span>`
                   : ""}</td>
                 <td>${skus.editable && r.id != null && html`<${IconBtn} icon="x" variant="ghost" tip="Tirar da lista" onClick=${() => remove(r.id!)} />`}</td>
               </tr>`,
@@ -266,7 +266,7 @@ export function SkuCard({ skus, reload }: { skus: SkuListView; reload: () => voi
           </form>
           <div class="row" style=${{ gap: "6px", marginTop: "6px" }}>
             <button class="small with-icon" disabled=${busy} onClick=${() => setPaste(paste === null ? "" : null)}><${Icon} name="paperclip" /> Colar lista</button>
-            <label class="button small with-icon" data-tip="Planilha (.xlsx ou .csv) ou foto da lista: a IA monta a lista quando não reconhece as colunas">
+            <label class="button small with-icon" data-tip="Planilha (.xlsx, .csv) ou foto da lista">
               <${Icon} name="upload" /> Enviar arquivo
               <input type="file" accept=".xlsx,.csv,.txt,image/*" style=${{ display: "none" }} onChange=${upload} />
             </label>
@@ -307,7 +307,7 @@ function DevWatchButton({ p, reload }: { p: DevProjectView; reload: () => void }
   const watch = async () => {
     if (await attempt(() => api(p.watching ? "DELETE" : "POST", `/api/dev/${p.info.item_id}/watch`), p.watching ? "Você deixou de seguir" : "Seguindo")) reload();
   };
-  const tip = p.watching ? "Clique para deixar de seguir" : "Passa a aparecer em Seguindo, com aviso quando uma etapa concluir, atrasar ou travar";
+  const tip = p.watching ? "Deixar de seguir" : "Seguir e receber avisos";
   return html`<button class=${"small with-icon" + (p.watching ? "" : " primary")} data-tip=${tip} onClick=${watch}><${Icon} name="pin" filled=${!!p.watching} />${p.watching ? "Seguindo" : "Seguir"}</button>`;
 }
 
@@ -361,7 +361,7 @@ export function DevList({ me }: { me: Me }) {
       <span class="small faint">${data.boards.join(", ")}</span>
       <span class="spacer"></span>
       <div class="search-box"><${Icon} name="search" /><input placeholder="Buscar lançamento, pessoa, mês…" value=${q} onInput=${(e: any) => setQ(e.target.value)} /></div>
-      <label class="row small" data-tip="Os que você segue ou em que está na coluna People"><input type="checkbox" checked=${mine} onChange=${(e: any) => setMine(e.target.checked)} /> Só os meus</label>
+      <label class="row small" data-tip="Que você segue ou em que está em People"><input type="checkbox" checked=${mine} onChange=${(e: any) => setMine(e.target.checked)} /> Só os meus</label>
       <${Legend} />
     </div>
     <div class="section-title"><h2>Sem pedido ainda</h2><span class="small faint">${without.length}</span></div>

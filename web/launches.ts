@@ -146,7 +146,7 @@ export function LaunchGallery() {
       <span>${shown.length} de ${data.cards.length} lançamentos</span>
     </div>
     <div class="filters">
-      <button type="button" class=${"fchip" + (f.mine ? " on" : "")} aria-pressed=${f.mine} data-tip="Os que você segue ou em que está na coluna People" onClick=${() => set({ mine: !f.mine })}><${Icon} name="pin" filled=${f.mine} />Só os meus</button>
+      <button type="button" class=${"fchip" + (f.mine ? " on" : "")} aria-pressed=${f.mine} data-tip="Que você segue ou em que está em People" onClick=${() => set({ mine: !f.mine })}><${Icon} name="pin" filled=${f.mine} />Só os meus</button>
       ${statuses.length > 0 &&
       html`<select value=${f.status} aria-label="Status do lançamento" onChange=${(e: any) => set({ status: e.target.value })}>
         <option value="">Qualquer status</option>

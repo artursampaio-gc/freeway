@@ -650,7 +650,7 @@ function siteCell(kind: "cadastro" | "lancado", s: SiteSignal | undefined, arriv
   const labels = (ps: FactoryPart[]) => ps.map((p) => p.label).join(", ");
   const slugs = (ps: FactoryPart[]) => ps.map((p) => p.slug).filter(Boolean).join(", ");
   if (kind === "cadastro") {
-    if (!s.checked) return s.fromSheet ? { state: "done", detail: `Slug ${s.fromSheet} na planilha de produtos` } : null;
+    if (!s.checked) return s.fromSheet ? { state: "done", detail: `Slug ${s.fromSheet}` } : null;
     const ok = s.parts.filter((p) => p.slug);
     const miss = s.parts.filter((p) => !p.slug);
     if (!miss.length) {
@@ -670,9 +670,9 @@ function siteCell(kind: "cadastro" | "lancado", s: SiteSignal | undefined, arriv
   const on = s.parts.filter((p) => p.site);
   const off = s.parts.filter((p) => !p.site);
   if (!off.length) {
-    if (!s.alinhamentoOk) return { state: "doing", pct: 0.8, detail: "No site, mas o alinhamento de matriz ainda não foi concluído" };
+    if (!s.alinhamentoOk) return { state: "doing", pct: 0.8, detail: "No site · falta alinhar a matriz" };
     if (arrived) return { state: "done", detail: `No site${multi ? ` para ${labels(on)}` : ""}${ext}` };
-    return { state: "doing", pct: 0.5, detail: "Já está no site (lote anterior) · este frete ainda não chegou" };
+    return { state: "doing", pct: 0.5, detail: "No site (lote anterior) · frete não chegou" };
   }
   const why = off.map((p) => `${multi ? `${p.label}: ` : ""}${p.why ?? "fora do site"}`).join(" · ");
   if (on.length) return { state: "doing", pct: on.length / n, detail: `No site para ${labels(on)} · ${why}` };
@@ -711,11 +711,11 @@ function withItemStatus(ctx: Ctx, u: Unit, items: ItemView[], by: Record<string,
       if (zip) cells[kind] = zip;
       else if (m) cells[kind] = { state: "done", marked: true, detail: `Marcado em ${fmtDate(m.done_at, true)}${m.done_by ? ` · ${m.done_by}` : ""}` };
       else if (fc?.state === "done") cells[kind] = fc;
-      else if (kind === "wms" && info) cells[kind] = { state: "done", detail: `Cadastrado no WMS (${i.code} e variações, pela planilha de produtos)` };
+      else if (kind === "wms" && info) cells[kind] = { state: "done", detail: "Cadastrado no WMS" };
       else if (auto) cells[kind] = auto;
       else if (st?.status === "na") cells[kind] = { state: "na", detail: "Não se aplica" };
-      else if (st?.status === "done") cells[kind] = { state: "done", detail: `${st.label} concluído para o frete` };
-      else if (st && st.status !== "todo") cells[kind] = { state: "doing", pct: share, detail: `${st.label} em andamento · ${Math.round(share * 100)}% dos itens ${kind === "mockups" ? "com mockups (ainda sem zip no GoProduct)" : "marcados"}` };
+      else if (st?.status === "done") cells[kind] = { state: "done", detail: `${st.label} concluído` };
+      else if (st && st.status !== "todo") cells[kind] = { state: "doing", pct: share, detail: `${st.label} em andamento · ${Math.round(share * 100)}% ${kind === "mockups" ? "com mockups" : "marcados"}` };
       else cells[kind] = { state: "todo", detail: st?.detail?.startsWith("Aguardando") ? st.detail : `${st?.label ?? kind}: aguardando` };
       // Exige FCI pelo WebGex e ainda sem número: diz quais códigos, a origem e o NCM.
       if (fc && fc.state !== "done" && cells[kind].state !== "done" && cells[kind].state !== "na") cells[kind] = { ...cells[kind], detail: `${fc.detail} · ${cells[kind].detail}` };

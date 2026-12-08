@@ -8,6 +8,7 @@ import { Home, ProcessRoute } from "./process";
 import { DevList, DevRoute } from "./dev";
 import { AgendaPage } from "./agenda";
 import { LaunchGallery } from "./launches";
+import "./tip";
 
 /** Situação da leitura automática da planilha (Sheets API, a cada 30 min). */
 function autoSyncText(me: Me): { on: boolean; text: string } {
@@ -89,7 +90,7 @@ function Search({ onChange }: { onChange: () => void }) {
                     <div style=${{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>${r.title ?? r.description ?? "Sem descrição"}</div>
                     <div class="small faint">${[r.supplier, r.category, r.po_status && (IMPORT_STATUS_LABEL[r.po_status] ?? r.po_status), r.production_status && `produção ${PRODUCTION_STATUS_LABEL[r.production_status]?.toLowerCase()}`, r.shipments > 1 ? `dividido em ${r.shipments} fretes` : null].filter(Boolean).join(" · ")}</div>
                   </div>
-                  <${IconBtn} icon="pin" filled=${!!r.watching} variant=${r.watching ? "on" : ""} tip=${r.watching ? "Seguindo. Clique para deixar de seguir" : "Seguir este pedido"} onClick=${() => toggle(r)} />
+                  <${IconBtn} icon="pin" filled=${!!r.watching} variant=${r.watching ? "on" : ""} tip=${r.watching ? "Deixar de seguir" : "Seguir este pedido"} onClick=${() => toggle(r)} />
                 </div>`,
               )}
       </div>
@@ -364,7 +365,7 @@ function SlackCard({ me }: { me: Me }) {
             <div class="row" style=${{ marginTop: "8px" }}>
               <label class="row"><input type="checkbox" checked=${info.on} onChange=${(e: any) => toggle(e.target.checked)} /> Receber meus avisos no Slack</label>
               <span class="spacer"></span>
-              <${IconBtn} icon="send" disabled=${busy} tip="Mandar uma mensagem de teste para mim no Slack" onClick=${test} />
+              <${IconBtn} icon="send" disabled=${busy} tip="Mensagem de teste no Slack" onClick=${test} />
             </div>
             <p class="small muted" style=${{ marginTop: "8px" }}>Você também pode mandar perguntas para o app Freeway no Slack (aba Mensagens, como mensagem nova): ele responde em até 1 minuto, com as mesmas consultas do Perguntar.</p>
             ${info.app_error && html`<p class="small" style=${{ color: "var(--late)", marginTop: "8px" }}>Os envios pararam: ${info.app_error}.</p>`}

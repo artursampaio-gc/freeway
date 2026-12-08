@@ -133,7 +133,6 @@ export async function loadFci(db: DB, codes: string[]): Promise<Map<string, FciR
   return out;
 }
 
-const ORIGEM: Record<string, string> = { "3": "mais de 40% importado", "5": "até 40% importado", "8": "mais de 70% importado" };
 export const fmtNcm = (n: string | null) => (n && /^\d{8}$/.test(n) ? `${n.slice(0, 4)}.${n.slice(4, 6)}.${n.slice(6)}` : n ?? "");
 const label = (r: FciRow) => r.sku_wms ?? r.cod_webgex;
 const pct = (p: number | null) => (p == null ? "" : ` · ${p.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}% importado`);
@@ -152,12 +151,11 @@ export function fciCell(rows: FciRow[] | undefined): ItemCell | null {
   if (ok.length === need.length) {
     return { state: "done", detail: `FCI no WebGex: ${need.map((r) => `${label(r)} nº ${r.numero_fci}${pct(r.percentual)}`).join(" · ")}` };
   }
-  const origens = [...new Set(need.map((r) => r.origem ?? ""))].map((o) => `origem ${o}${ORIGEM[o] ? `, ${ORIGEM[o]}` : ""}`).join(" / ");
-  const ncms = [...new Set(need.map((r) => fmtNcm(r.ncm)).filter(Boolean))].join(", ");
+  const origens = [...new Set(need.map((r) => r.origem ?? "").filter(Boolean))].join("/");
   const falta = need.filter((r) => !r.numero_fci).map(label).join(", ");
   return {
     state: ok.length ? "doing" : "todo",
     pct: ok.length / need.length,
-    detail: `Exige FCI no WebGex (${origens}${ncms ? ` · NCM ${ncms}` : ""}) · sem número ainda: ${falta}`,
+    detail: `Exige FCI${origens ? ` (origem ${origens})` : ""} · sem número: ${falta}`,
   };
 }

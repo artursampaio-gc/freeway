@@ -500,7 +500,7 @@ console.log(`Produtos: ${JSON.stringify(pr)} · TX221004 Itapeva ${moove.stock.i
   assert.equal(stepOf(fv, "cadastro_site").status, "done", `cadastro no site pela fábrica: ${stepOf(fv, "cadastro_site").detail}`);
   assert.ok(fv.items.every((i: any) => i.status.cadastro.state === "done"));
   assert.equal(fv.items[1].status.lancado.state, "doing");
-  assert.ok(fv.items[1].status.lancado.detail.includes("alinhamento de matriz"), fv.items[1].status.lancado.detail);
+  assert.ok(fv.items[1].status.lancado.detail.includes("alinhar a matriz"), fv.items[1].status.lancado.detail);
   assert.equal(fv.items[0].status.lancado.detail, "Ainda não está no site: sem estoque no site");
   assert.notEqual(stepOf(fv, "lancamento").status, "done");
 
@@ -637,7 +637,7 @@ console.log(`Produtos: ${JSON.stringify(pr)} · TX221004 Itapeva ${moove.stock.i
     const fv = await unitNow();
     const c0 = fv.items.find((i: any) => String(i.code).toUpperCase() === codes[0]).status.fci;
     const c1 = fv.items.find((i: any) => String(i.code).toUpperCase() === codes[1]).status.fci;
-    assert.ok(c0.state !== "done" && c0.detail.includes(`Exige FCI no WebGex (origem 5, até 40% importado · NCM 9617.00.10) · sem número ainda: ${codes[0]}MN`), c0.detail);
+    assert.ok(c0.state !== "done" && c0.detail.includes(`Exige FCI (origem 5) · sem número: ${codes[0]}MN`), c0.detail);
     assert.deepEqual([c1.state, c1.detail], ["done", `FCI no WebGex: ${codes[1]}QR nº FCI-7788 · 32,5% importado`]);
     assert.ok(stepOf(fv, "fci").detail.includes("exigem FCI pelo WebGex"), stepOf(fv, "fci").detail);
     assert.ok(stepOf(fv, "fci").detail.startsWith(`1 de ${codes.length} itens com FCI`), stepOf(fv, "fci").detail);

@@ -13,14 +13,14 @@ import type { EmailView } from "../src/domain/emails";
 function FreightChip({ u }: { u: UnitView }) {
   if (u.kind === "pedido") return html`<span class="chip" data-tip="O pedido ainda não embarcou">Aguardando embarque</span>`;
   if (u.freight_total > 1) {
-    return html`<span class="chip accent" data-tip=${`O pedido ${u.process_code} foi dividido em ${u.freight_total} fretes. Cada frete é acompanhado como um pedido próprio.`}>Frete ${u.freight_index} de ${u.freight_total}</span>`;
+    return html`<span class="chip accent" data-tip=${`Pedido ${u.process_code} dividido em ${u.freight_total} fretes`}>Frete ${u.freight_index} de ${u.freight_total}</span>`;
   }
   return null;
 }
 
 function LaunchChip({ u }: { u: UnitView }) {
-  if (u.launched_at) return html`<span class="chip ok" data-tip="Lançado no site: o processo está finalizado">Lançado ${fmtDate(u.launched_at, true)}</span>`;
-  if (u.launch_due) return html`<span class="chip accent" data-tip="Data de lançamento prevista">Lançamento ${fmtDate(u.launch_due, true)}</span>`;
+  if (u.launched_at) return html`<span class="chip ok" data-tip="Processo finalizado">Lançado ${fmtDate(u.launched_at, true)}</span>`;
+  if (u.launch_due) return html`<span class="chip accent" data-tip="Previsão de lançamento">Lançamento ${fmtDate(u.launch_due, true)}</span>`;
   return null;
 }
 
@@ -108,7 +108,7 @@ function Sector({ title, steps, legend = false, children }: { title: string; ste
   return html`<div class="section card sector">
     <button class="collapse-head" aria-expanded=${open} onClick=${() => setOpen(!open)}>
       <h2 style=${{ margin: 0 }}>${title}</h2>
-      ${live.length > 0 && html`<span class=${"chip" + (done === live.length ? " ok" : "")} data-tip="Etapas concluídas (sem contar as que não se aplicam)">${done} de ${live.length}</span>`}
+      ${live.length > 0 && html`<span class=${"chip" + (done === live.length ? " ok" : "")} data-tip="Etapas concluídas">${done} de ${live.length}</span>`}
       <span class="spacer"></span>
       ${legend && open && html`<${Legend} />`}
       <${Icon} name=${open ? "chevronDown" : "chevronRight"} />
@@ -129,7 +129,7 @@ function NextStepRow({ n, onDone, teamLabels, target }: { n: NextStep; onDone: (
       ? html`<${ActionButton} n=${n} onDone=${onDone} />`
       : n.unit_display !== target
         ? html`<${IconBtn} icon="arrowRight" tip=${`Abrir ${n.unit_display}`} onClick=${() => (location.hash = `#/p/${n.unit_display}`)} />`
-        : html`<${IconBtn} icon="arrowDown" tip="Ir até esta etapa na página" onClick=${() => goToStep(n.ai && n.step_key === "notas" ? "ai-card" : `step-${n.step_key}`, n.step_key)} />`}
+        : html`<${IconBtn} icon="arrowDown" tip="Ir para a etapa" onClick=${() => goToStep(n.ai && n.step_key === "notas" ? "ai-card" : `step-${n.step_key}`, n.step_key)} />`}
   </div>`;
 }
 
@@ -175,9 +175,9 @@ const DEFAULT_FILTERS: HomeFilters = { sit: ["andamento"], health: "", step: "",
 const FILTERS_KEY = "freeway.seguindo.filtros";
 const SITUACOES: [Situacao, string, string][] = [
   ["andamento", "Em andamento", "Pedidos andando normalmente"],
-  ["on_hold", "On hold", "Parados: on hold no Freeway, ou o frete on hold na planilha"],
+  ["on_hold", "On hold", "Parados no Freeway ou na planilha"],
   ["cancelado", "Cancelados", "Cancelados no Freeway ou na planilha"],
-  ["lancado", "Lançados", "Já lançados no site: processo finalizado"],
+  ["lancado", "Lançados", "Já lançados no site"],
 ];
 
 /** Os filtros ficam guardados neste navegador (se der); sem isso, voltam ao padrão. */
@@ -575,9 +575,9 @@ function StepCard({ unit, orderCode, freights, s, reload, children }: { unit: st
           ${s.key === "fci" && s.status !== "done" && s.status !== "na" && html`<span style=${{ display: "inline-flex" }}><${IconBtn} icon="paperclip" tip="Anexar o PDF da FCI (até 1,5 MB)" onClick=${(e: any) => e.currentTarget.nextElementSibling.click()} /><input type="file" accept="application/pdf" style=${{ display: "none" }} onChange=${upload} /></span>`}
           ${STEP_MANUAL.has(s.key) && s.status === "todo" && !d.started_at && !s.detail.startsWith("Aguardando") && html`<${IconBtn} icon="play" tip="Iniciar hoje" onClick=${() => patch({ started_at: todayIso() }, "Iniciado")} />`}
           ${CAN_FINISH.has(s.key) && s.status !== "done" && s.status !== "na" && !(s.key === "alinhamento" && !d.enabled) && html`<${IconBtn} icon="checkCircle" tip="Concluir hoje" onClick=${() => patch({ done_at: todayIso() }, "Concluído")} />`}
-          ${s.key === "lancamento" && s.status !== "done" && html`<${IconBtn} icon="checkCircle" variant="primary" tip="Marcar como lançado no site hoje (finaliza o processo)" onClick=${() => patch({ done_at: todayIso() }, "Lançado: processo finalizado")} />`}
+          ${s.key === "lancamento" && s.status !== "done" && html`<${IconBtn} icon="checkCircle" variant="primary" tip="Marcar como lançado hoje" onClick=${() => patch({ done_at: todayIso() }, "Lançado: processo finalizado")} />`}
           ${d.done_at && !s.inherited && html`<${IconBtn} icon="reopen" variant="ghost" tip=${s.key === "lancamento" ? "Desfazer o lançamento" : "Reabrir a etapa"} onClick=${() => patch({ done_at: null }, "Reaberto")} />`}
-          ${CAN_NA.has(s.key) && html`<${IconBtn} icon="ban" variant=${d.na ? "on" : "ghost"} tip=${d.na ? "Não se aplica. Clique para a etapa voltar a valer" : "Marcar como não se aplica"} onClick=${() => patch({ na: !d.na }, d.na ? "Etapa reativada" : "Marcada como não se aplica")} />`}
+          ${CAN_NA.has(s.key) && html`<${IconBtn} icon="ban" variant=${d.na ? "on" : "ghost"} tip=${d.na ? "Não se aplica · clique para voltar" : "Marcar como não se aplica"} onClick=${() => patch({ na: !d.na }, d.na ? "Etapa reativada" : "Marcada como não se aplica")} />`}
         </div>`}
   </div>`;
 }
@@ -595,7 +595,7 @@ function MockupFiles({ items }: { items: ItemView[] }) {
   if (!files.length) return null;
   const mb = (b: number | null) => (b == null ? "" : ` · ${(b / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB`);
   return html`<div class="mockup-files">
-    ${files.map((f) => html`<a class="small with-icon" href=${f.href} download=${f.name} data-tip=${`Baixar o zip de mockups de ${f.who} (anexo do GoProduct)`}><${Icon} name="download" />${f.name}<span class="faint">${mb(f.size)}</span></a>`)}
+    ${files.map((f) => html`<a class="small with-icon" href=${f.href} download=${f.name} data-tip=${`Baixar mockups de ${f.who}`}><${Icon} name="download" />${f.name}<span class="faint">${mb(f.size)}</span></a>`)}
   </div>`;
 }
 
@@ -667,7 +667,7 @@ function StatusCell({ cell, onClick, actionTip }: { cell?: ItemCell; onClick?: (
       : cell.state === "doing"
         ? html`<span class="cell-ico doing"><${Pie} pct=${cell.pct ?? 0} /></span>`
         : html`<span class="cell-ico todo"><${Icon} name="clock" /></span>`;
-  const tip = [cell.detail, cell.state === "doing" && cell.pct != null ? `${Math.round(cell.pct * 100)}%` : "", actionTip].filter(Boolean).join(" · ");
+  const tip = [cell.detail, actionTip].filter(Boolean).join(" · ");
   return onClick
     ? html`<button class="cell-btn" aria-label=${tip} data-tip=${tip} onClick=${onClick}>${icon}</button>`
     : html`<span data-tip=${tip}>${icon}</span>`;
@@ -689,11 +689,11 @@ function ItemsTable({ items, canInd, onCheck, onMark }: {
     if (!cell) return {};
     if (kind === "industrializacao") {
       if (!canInd || !onCheck) return {};
-      return i.done_at ? { click: () => onCheck(i.id, false), tip: "clique para desmarcar" } : { click: () => onCheck(i.id, true), tip: "clique para marcar como industrializado" };
+      return i.done_at ? { click: () => onCheck(i.id, false), tip: "clique para desmarcar" } : { click: () => onCheck(i.id, true), tip: "clique para marcar" };
     }
     if (!onMark) return {};
     if (cell.marked) return { click: () => onMark(i.id, kind, false), tip: "clique para desmarcar" };
-    if (cell.state !== "done") return { click: () => onMark(i.id, kind, true), tip: "clique para marcar como feito" };
+    if (cell.state !== "done") return { click: () => onMark(i.id, kind, true), tip: "clique para marcar" };
     return {};
   };
   return html`<div>
@@ -707,7 +707,7 @@ function ItemsTable({ items, canInd, onCheck, onMark }: {
         <th>SKU</th><th>Produto</th><th class="num">Quantidade</th>
         ${items.some((i) => i.boxes != null) && html`<th class="num">Caixas</th>`}
         ${items.some((i) => i.pending_qty != null) && html`<th class="num">Pendente</th>`}
-        ${hasStock && html`<th data-tip="Saldo no WMS (planilha de produtos e estoque), somando as variações do código">Estoque WMS</th>`}
+        ${hasStock && html`<th data-tip="Saldo no WMS, com as variações do código">Estoque WMS</th>`}
         ${cols.map((c) => html`<th class="cell">${c.label}</th>`)}
       </tr></thead>
       <tbody>
@@ -715,9 +715,9 @@ function ItemsTable({ items, canInd, onCheck, onMark }: {
           (i) => html`<tr>
             <td class="mono">${i.code
               ? i.code_missing_in_sheet
-                ? html`<span class="code-nosheet" data-tip=${`${i.code_from === "po" ? "Código da PO do pedido" : "Código achado pelo nome do produto"}: a coluna Chave da planilha de importação está vazia`}>${i.code}<span class="code-warn">!</span></span>`
+                ? html`<span class="code-nosheet" data-tip=${`${i.code_from === "po" ? "Código da PO" : "Código pelo nome"} · falta na Chave da planilha`}>${i.code}<span class="code-warn">!</span></span>`
                 : i.code
-              : html`<span class="faint" data-tip="Sem código: a coluna Chave da planilha de importação está vazia e o código não está na PO nem no GoProduct">—</span>`}</td>
+              : html`<span class="faint" data-tip="Sem código na planilha, na PO e no GoProduct">—</span>`}</td>
             <td><div class="prod-cell">
               ${i.goproduct_img
                 ? html`<img class="prod-thumb" src=${i.goproduct_img} alt="" loading="lazy" onError=${(e: any) => (e.currentTarget.style.visibility = "hidden")} />`
@@ -725,9 +725,9 @@ function ItemsTable({ items, canInd, onCheck, onMark }: {
               <div>
               ${isLaunch(i) && html`<${StarIcon} />`}${i.name ?? i.item_supplier}
               ${i.goproduct &&
-              html` <a class="ext-link" href=${`https://goproduct.gogroupbr.com/web/part/${i.goproduct}/details`} target="_blank" rel="noopener" data-tip="Abrir o produto no GoProduct"><${Icon} name="external" /></a>`}
-              ${i.product?.status && /descontinu|inativ|sem previs/i.test(i.product.status) && html` <span class="chip late" data-tip="Status na planilha de produtos">${i.product.status}</span>`}
-              <div class="small faint">${i.name ? i.item_supplier : ""}${i.product?.origem && !/importa/i.test(i.product.origem) && html` · <span data-tip="Origem na planilha de produtos">${i.product.origem}</span>`}</div>
+              html` <a class="ext-link" href=${`https://goproduct.gogroupbr.com/web/part/${i.goproduct}/details`} target="_blank" rel="noopener" data-tip="Abrir no GoProduct"><${Icon} name="external" /></a>`}
+              ${i.product?.status && /descontinu|inativ|sem previs/i.test(i.product.status) && html` <span class="chip late" data-tip="Status do produto">${i.product.status}</span>`}
+              <div class="small faint">${i.name ? i.item_supplier : ""}${i.product?.origem && !/importa/i.test(i.product.origem) && html` · <span data-tip="Origem">${i.product.origem}</span>`}</div>
               </div>
             </div></td>
             <td class="num">${fmtQty(i.qty)}</td>
@@ -859,7 +859,7 @@ function MondaySync({ code, reload }: { code: string; reload: () => void }) {
         <span onClick=${(e: Event) => {
           e.preventDefault();
           e.stopPropagation();
-        }}><${IconBtn} icon="x" variant="ghost" tip="Interpretação errada: esta atualização está incorreta e não deve ser sugerida de novo (volta só se a leitura dos dados sugerir outra coisa)" onClick=${() => dismiss(g.ids)} /></span>
+        }}><${IconBtn} icon="x" variant="ghost" tip="Sugestão errada: não sugerir de novo" onClick=${() => dismiss(g.ids)} /></span>
       </label>`,
     )}
     ${dismissed.length > 0 &&
@@ -959,7 +959,7 @@ function AiCard({ order, u, me, reload }: { order: OrderView; u: UnitView; me: M
   };
   return html`<div class="section card" id="ai-card">
     <div class="row">
-      <h2 style=${{ margin: 0 }}>Leitura da IA</h2><${AiIcon} tip="A IA da empresa lê tudo do pedido: planilha, etapas, Monday, Itapeva (GDI), Drive e linha do tempo" />
+      <h2 style=${{ margin: 0 }}>Leitura da IA</h2><${AiIcon} tip="Leitura da IA sobre o pedido" />
       <span class="spacer"></span>
       ${ai && html`<span class="small faint">${when(ai.created_at)}</span>`}
       <${IconBtn} icon="refresh" variant="ghost" spin=${busy} disabled=${busy} tip=${busy ? "A IA está lendo o pedido" : "Pedir à IA para ler o pedido de novo"} onClick=${() => runAi(true)} />
@@ -1018,7 +1018,7 @@ function isLaunch(i: ItemView): boolean {
 }
 
 function StarIcon() {
-  return html`<span class="launch-star" data-tip="Lançamento (status na planilha de produtos)"><svg viewBox="0 0 24 24" fill="currentColor" aria-label="Lançamento">
+  return html`<span class="launch-star" data-tip="Lançamento"><svg viewBox="0 0 24 24" fill="currentColor" aria-label="Lançamento">
     <path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.5l-5.87 3.08 1.12-6.54L2.5 9.41l6.56-.95L12 2.5z" />
   </svg></span>`;
 }
@@ -1061,8 +1061,8 @@ function WatchButton({ order, reload }: { order: OrderView; reload: () => void }
   };
   const split = order.units.length > 1;
   const tip = order.watching
-    ? `Clique para deixar de seguir${split ? ` o pedido ${order.process_code} e seus ${order.units.length} fretes` : ""}`
-    : `Passa a aparecer em Seguindo${split ? `, junto com os outros fretes do pedido ${order.process_code}` : ""}`;
+    ? `Deixar de seguir${split ? ` (os ${order.units.length} fretes)` : ""}`
+    : `Mostrar em Seguindo${split ? ` (os ${order.units.length} fretes)` : ""}`;
   return html`<button class=${"small with-icon" + (order.watching ? "" : " primary")} data-tip=${tip} onClick=${watch}><${Icon} name="pin" filled=${!!order.watching} />${order.watching ? "Seguindo" : "Seguir"}</button>`;
 }
 
@@ -1078,7 +1078,7 @@ function HoldControl({ o, reload }: { o: OrderView; reload: () => void }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   if (o.hold?.state === "cancelado") return null;
-  const scope = o.units.length > 1 ? ` Vale para o pedido ${o.process_code} todo, com os ${o.units.length} fretes.` : "";
+  const scope = o.units.length > 1 ? ` · vale para os ${o.units.length} fretes` : "";
   const save = async (state: HoldState) => {
     setBusy(true);
     const ok = await attempt(() => api("PUT", `/api/process/${o.process_code}/hold`, { state, note }), HOLD_ASK[state].ok);
@@ -1094,14 +1094,14 @@ function HoldControl({ o, reload }: { o: OrderView; reload: () => void }) {
     return html`<form class="row hold-form" onSubmit=${(e: any) => { e.preventDefault(); save(asking); }}>
       <input value=${note} maxLength="300" autoFocus placeholder=${asking === "cancelado" ? "Motivo do cancelamento (opcional)" : "Motivo do on hold (opcional)"} aria-label="Motivo"
         onInput=${(e: any) => setNote(e.target.value)} onKeyDown=${(e: any) => e.key === "Escape" && setAsking(null)} />
-      <button type="submit" class=${"small with-icon " + (asking === "cancelado" ? "danger" : "primary")} disabled=${busy} data-tip=${`Sem próximos passos nem cobranças até alguém reativar.${scope}`}><${Icon} name=${a.icon} />${a.confirm}</button>
+      <button type="submit" class=${"small with-icon " + (asking === "cancelado" ? "danger" : "primary")} disabled=${busy} data-tip=${`Para passos e cobranças até reativar${scope}`}><${Icon} name=${a.icon} />${a.confirm}</button>
       <button type="button" class="small ghost" onClick=${() => setAsking(null)}>Voltar</button>
     </form>`;
   }
   const btn = (state: HoldState, tip: string) =>
     html`<button class="small ghost with-icon" data-tip=${tip + scope} onClick=${() => setAsking(state)}><${Icon} name=${HOLD_ASK[state].icon} />${HOLD_ASK[state].button}</button>`;
-  return html`${!o.hold && btn("on_hold", "Pausar o pedido: some de Em andamento e para de gerar próximos passos e cobranças.")}
-    ${btn("cancelado", "Cancelar o pedido: some de Em andamento e para de gerar próximos passos e cobranças. Dá para reativar depois.")}`;
+  return html`${!o.hold && btn("on_hold", "Pausa o pedido e as cobranças")}
+    ${btn("cancelado", "Cancela o pedido (dá para reativar)")}`;
 }
 
 /** Faixa do pedido cancelado ou on hold no app, com o motivo e o botão de reativar. */
@@ -1166,7 +1166,7 @@ function TitleLine({ u, o, reload }: { u: UnitView; o: OrderView; reload: () => 
       ${u.title && html`<${IconBtn} icon="reopen" tip="Voltar ao título da planilha" disabled=${busy} onClick=${() => save("")} />`}
     </form>`;
   }
-  const tip = u.title ? `Título dado no app. Na planilha: ${auto.length > 300 ? auto.slice(0, 300) + "…" : auto || "sem descrição"}` : undefined;
+  const tip = u.title ? `Na planilha: ${auto.length > 120 ? auto.slice(0, 120) + "…" : auto || "sem descrição"}` : undefined;
   return html`<div class="row" style=${{ marginTop: "4px", gap: "4px", flexWrap: "nowrap", alignItems: "center" }}>
     <span data-tip=${tip} style=${{ minWidth: 0 }}>${u.title ?? auto}</span>
     <${IconBtn} icon="pencil" variant="ghost" tip="Renomear este pedido" onClick=${() => setEdit(u.title ?? (auto.length <= TITLE_MAX ? auto : ""))} />
@@ -1211,7 +1211,7 @@ function UnitPage({ data, u, me, reload }: { data: { order: OrderView; events: E
         <span class="chip">${o.kind}</span>
         <${FreightChip} u=${u} />
         ${s && s.status !== "entregue" && html`<span class="chip">${s.status_label}</span>`}
-        ${o.po_status && html`<span class=${"chip" + (o.po_status === "Finalizada" ? " ok" : "")} data-tip="Status da importação na planilha. O pedido só termina quando é lançado no site.">${IMPORT_STATUS_LABEL[o.po_status] ?? o.po_status}</span>`}
+        ${o.po_status && html`<span class=${"chip" + (o.po_status === "Finalizada" ? " ok" : "")} data-tip="Status da importação na planilha">${IMPORT_STATUS_LABEL[o.po_status] ?? o.po_status}</span>`}
         ${o.source === "manual" && html`<span class="chip">Criado no app</span>`}
         ${o.removed_at && html`<span class="chip late">Saiu da planilha</span>`}
         <span class="spacer"></span>
@@ -1230,7 +1230,7 @@ function UnitPage({ data, u, me, reload }: { data: { order: OrderView; events: E
         ${u.next_milestone && html`<span><span class="faint">Próximo marco: </span>${u.next_milestone.label} · ${fmtDate(u.next_milestone.date, true)}</span>`}
         <span class="spacer"></span>
         <${OtherFreights} order=${o} u=${u} />
-        ${o.files_url && html`<a href=${o.files_url} target="_blank" rel="noopener" data-tip="Pasta Arquivos da planilha: invoice, packing list, BL…">Documentos de importação ↗</a>`}
+        ${o.files_url && html`<a href=${o.files_url} target="_blank" rel="noopener" data-tip="Invoice, packing list, BL…">Documentos de importação ↗</a>`}
         <${HoldControl} o=${o} reload=${reload} />
         <${WatchButton} order=${o} reload=${reload} />
       </div>
@@ -1278,7 +1278,7 @@ function UnitPage({ data, u, me, reload }: { data: { order: OrderView; events: E
         ${s
           ? html`<${InfoCard} s=${by.importacao} />
             <${InfoCard} s=${by.sefaz}>
-              ${by.importacao.status === "done" && by.sefaz.status !== "done" && html`<div class="actions"><button class="small" data-tip="Use quando a planilha ainda não trouxe a data de liberação da SEFAZ. Avisa o time de Itapeva." onClick=${() => patch("sefaz", { manual_at: todayIso() }, "Desembaraço concluído")}>Marcar desembaraço concluído hoje</button></div>`}
+              ${by.importacao.status === "done" && by.sefaz.status !== "done" && html`<div class="actions"><button class="small" data-tip="Marca a SEFAZ liberada e avisa Itapeva" onClick=${() => patch("sefaz", { manual_at: todayIso() }, "Desembaraço concluído")}>Marcar desembaraço concluído hoje</button></div>`}
             </${InfoCard}>
             <${FiscalCard} notes=${u.fiscal ?? []} status=${s.status} />
             <${InfoCard} s=${by.chegada} />
