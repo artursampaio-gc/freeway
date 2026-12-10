@@ -442,6 +442,34 @@ export interface ColorSwatch {
 }
 
 /** O que a Galeria de Lançamentos diz de um lançamento (lido de hora em hora, só leitura). */
+/** Laudo de Validação da Qualidade (laudos-gocase) ligado a um desenvolvimento. */
+export interface LaudoView {
+  id: string;
+  produto: string;
+  categoria: string | null;
+  fornecedor: string | null;
+  /** Rodada da amostra (Amostra piloto, Sample 1, Golden Sample…). */
+  etapa: string | null;
+  status: string;
+  /** A = aprovado, C = aprovado com concessão, R = reprovado (com o laudo aberto, é o parcial). */
+  resultado: string | null;
+  versao: number;
+  criado_em: string | null;
+  finalizado_em: string | null;
+  /** Relatório em PDF no Drive. */
+  pdf: string | null;
+  /** Como foi ligado: pelo nome do produto (automático) ou à mão no Freeway. */
+  via: "nome" | "manual";
+}
+
+/** Laudo para ligar à mão: com o desenvolvimento a que já está ligado, se estiver. */
+export interface LaudoCandidate extends Omit<LaudoView, "via"> {
+  item_id: string | null;
+  item_name: string | null;
+  via: "nome" | "manual" | null;
+  score: number;
+}
+
 export interface GaleriaInfo {
   slug: string;
   nome: string;

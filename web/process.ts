@@ -4,7 +4,7 @@ import type { DevProjectView, EventView, FiscalNoteView, ItemCell, ItemKind, Ite
 import { APPROVAL_LABEL, DESTINATION_LABEL, fmtDate, fmtQty, IMPORT_STATUS_LABEL, PRODUCTION_STATUS_LABEL, SITUACAO_LABEL } from "../src/shared/labels";
 import { api, apiQuiet, attempt, Bar, Empty, fillWidth, HealthChip, html, Legend, type Me, pct, STATUS_CHIP, StatusChip, todayIso, toast, Tracks, when } from "./core";
 import { AiIcon, Icon, IconBtn } from "./icons";
-import { DevBanner, DevCard, DevStepCard, SkuCard, TaskList } from "./dev";
+import { DevBanner, DevCard, DevStepCard, LaudoBox, SkuCard, TaskList } from "./dev";
 import type { EmailView } from "../src/domain/emails";
 
 // ---------- Pequenos componentes ----------
@@ -1262,6 +1262,7 @@ function UnitPage({ data, u, me, reload }: { data: { order: OrderView; events: E
         </${StepCard}>
         <${StepCard} unit=${u.unit} orderCode=${o.process_code} freights=${n} s=${by.amostra_validacao} reload=${reload}>
           <${TaskList} tasks=${o.dev?.tasks.amostra_validacao} />
+          <${LaudoBox} itemId=${o.dev?.item_id} laudos=${by.amostra_validacao.data?.laudos} reload=${reload} />
         </${StepCard}>
         <${DevStepCard} s=${by.goproduct} tasks=${o.dev?.tasks.goproduct} wide=${true}><${SkuCard} skus=${o.skus} reload=${reload} /></${DevStepCard}>
         <${StepCard} unit=${u.unit} orderCode=${o.process_code} freights=${n} s=${by.documentacao} reload=${reload}>

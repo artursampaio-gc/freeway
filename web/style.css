@@ -289,6 +289,9 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .point-mark.blocked { color: var(--late); }
 .point-mark.risk { color: var(--risk); }
 .point-mark.doing { color: var(--accent); }
+.laudo-pick { display: grid; gap: 4px; max-height: 300px; overflow: auto; }
+.laudo-opt { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; width: 100%; background: transparent; border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; cursor: pointer; }
+.laudo-opt:hover { background: var(--surface-2); }
 .fiscal-falta { margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: var(--surface-2); }
 .list-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .list-row:last-child { border-bottom: 0; }

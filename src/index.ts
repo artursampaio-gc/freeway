@@ -25,6 +25,7 @@ import { itapevaConfigured } from "./integrations/itapeva";
 import { galeriaImage } from "./integrations/galeria";
 import { galeriaPhotoKnown, refreshGaleria } from "./domain/galeria";
 import { refreshDocs } from "./domain/docs";
+import { laudoCandidates, laudosSyncStatus, refreshLaudos, setLaudoLink } from "./domain/laudos";
 import { agendaEvents } from "./domain/agenda";
 import { launchGallery } from "./domain/launches";
 import { decideSample } from "./domain/samples";
@@ -113,6 +114,12 @@ async function handleCron(path: string, env: Env): Promise<Response> {
       await run(env.DB, `INSERT INTO settings (key, value) VALUES ('regras_dia', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [today]);
       r.regras = await runTimeRules(env.DB);
       console.log(`[regras] notificações=${r.regras}`);
+    }
+    // Laudos de Validação da Qualidade, a cada 10 minutos (sem rotina própria pelo mesmo limite).
+    const laudos: Record<string, unknown> = await refreshLaudos(env.DB, env).catch((e) => ({ erro: (e as Error).message.slice(0, 300) }));
+    if (!laudos.skipped) {
+      r.laudos = laudos;
+      console.log(`[laudos] ${JSON.stringify(laudos)}`);
     }
     return json(r);
   }
@@ -456,6 +463,23 @@ async function api(request: Request, env: Env, user: string, path: string): Prom
     return json({ ok: true, data });
   }
 
+  // Laudos técnicos da Qualidade: candidatos para ligar a um lançamento e a ligação à mão (item_id null desliga).
+  if (path === "/api/laudos/candidatos" && method === "GET") {
+    const item = String(url.searchParams.get("item") ?? "");
+    if (!/^\d+$/.test(item)) throw new HttpError(400, "Lançamento inválido");
+    return json({ laudos: await laudoCandidates(db, item) });
+  }
+  if (path === "/api/laudos/link" && method === "POST") {
+    const b = await body();
+    const laudo = String(b.laudo_id ?? "").trim();
+    const item = b.item_id == null || b.item_id === "" ? null : String(b.item_id);
+    if (!laudo || (item && !/^\d+$/.test(item))) throw new HttpError(400, "Laudo ou lançamento inválido");
+    await setLaudoLink(db, laudo, item, user).catch((e) => {
+      throw new HttpError(404, (e as Error).message);
+    });
+    return json({ ok: true });
+  }
+
   // Lista de SKUs temporária (à mão ou lida pela IA), até a PO do FileMaker chegar.
   if (path === "/api/skus" && method === "POST") {
     const b = await body();
@@ -680,6 +704,15 @@ async function api(request: Request, env: Env, user: string, path: string): Prom
       fiscal: await fiscalAccess(db),
       emails: await emailStatus(db),
     });
+  }
+
+  // Laudos da Qualidade: o que foi lido (amostra) e, com ?refresh=1, lê de novo na hora.
+  if (path === "/api/admin/laudos" && method === "GET") {
+    await requireAdmin(env, user);
+    const sync = url.searchParams.get("refresh") ? await refreshLaudos(db, env, true) : await laudosSyncStatus(db);
+    const resumo = await all(db, `SELECT status, resultado, categoria, COUNT(*) AS n, SUM(sku IS NOT NULL) AS com_sku FROM laudos GROUP BY 1, 2, 3 ORDER BY n DESC`);
+    const amostra = await all(db, `SELECT id, produto, categoria, fornecedor, sku, etapa, status, resultado, versao, finalizado_em, drive, data FROM laudos ORDER BY COALESCE(finalizado_em, updated_at) DESC LIMIT ?`, [Math.min(50, Number(url.searchParams.get("n")) || 8)]);
+    return json({ sync, resumo, amostra: amostra.map((a) => ({ ...a, data: JSON.parse(a.data ?? "{}") })) });
   }
 
   if (path === "/api/admin/admins" && (method === "POST" || method === "DELETE")) {

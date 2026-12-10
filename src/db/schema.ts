@@ -391,6 +391,19 @@ const MIGRATIONS: string[][] = [
     `CREATE TABLE IF NOT EXISTS slack_dm (channel TEXT PRIMARY KEY, slack_user TEXT NOT NULL, email TEXT, last_ts TEXT NOT NULL, last_msg_at TEXT, checked_at TEXT)`,
     `CREATE TABLE IF NOT EXISTS slack_dm_log (channel TEXT NOT NULL, ts TEXT NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (channel, ts, role))`,
   ],
+  [
+    // Laudos de Validação da Qualidade (laudos-gocase): um por laudo, com o essencial e o SKU quando o laudo tiver.
+    `CREATE TABLE IF NOT EXISTS laudos (id TEXT PRIMARY KEY, solicitacao_id TEXT, produto TEXT, produto_norm TEXT, categoria TEXT, fornecedor TEXT, sku TEXT, etapa TEXT, status TEXT, resultado TEXT, versao INTEGER, finalizado_em TEXT, finalizado_por TEXT, drive TEXT, updated_at TEXT, data TEXT, row_hash TEXT, synced_at TEXT NOT NULL)`,
+    `CREATE INDEX IF NOT EXISTS laudos_sku ON laudos (sku)`,
+  ],
+  [
+    // Ligação do laudo ao lançamento (item do Monday): automática pelo nome; à mão em laudo_links (item_id NULL = desligado).
+    `ALTER TABLE laudos ADD COLUMN item_auto TEXT`,
+    `ALTER TABLE laudos ADD COLUMN auto_score REAL`,
+    `CREATE INDEX IF NOT EXISTS laudos_item_auto ON laudos (item_auto)`,
+    `CREATE TABLE IF NOT EXISTS laudo_links (laudo_id TEXT PRIMARY KEY, item_id TEXT, by_email TEXT, at TEXT NOT NULL)`,
+    `CREATE INDEX IF NOT EXISTS laudo_links_item ON laudo_links (item_id)`,
+  ],
 ];
 
 let migrated = false;

@@ -31,6 +31,8 @@ export interface Env {
   SLACK_BOT_TOKEN?: string;
   // Chave gdk_ para o MCP da Galeria de Lançamentos (9c5a5d2c)
   GALERIA_API_KEY?: string;
+  // Chave gdk_ para os Laudos de Validação da Qualidade (laudos-gocase), de um gestor do qa-gocase
+  LAUDOS_API_KEY?: string;
   // Lista extra de admins, separada por vírgula
   ADMIN_EMAILS?: string;
 }

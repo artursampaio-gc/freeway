@@ -1,5 +1,6 @@
 import { buildPalette, loadPalette, type Palette, paletteSwatch } from "./colors";
 import { galeriaByItem } from "./galeria";
+import { laudosByItem, laudoState } from "./laudos";
 import type { DB, Env } from "../env";
 import { all, nowIso, one, run, todayBR, upsertJson } from "../db/q";
 import { boardColumns, itemsWithSubitems, mondayConfigured, mondayQuery } from "../integrations/monday";
@@ -7,7 +8,7 @@ import { chatJson } from "../integrations/aiproxy";
 import { accessToken, fetchRanges } from "../sheet/google";
 import { readXlsx, type Grid } from "../sheet/xlsx";
 import { fmtDate, fmtQty } from "../shared/labels";
-import type { DevInfoView, DevLink, DevProjectView, DevSheet, DevTask, Health, SkuListView, SkuRow, StepStatus, StepView } from "../shared/types";
+import type { DevInfoView, DevLink, DevProjectView, DevSheet, DevTask, Health, LaudoView, SkuListView, SkuRow, StepStatus, StepView } from "../shared/types";
 import { STEP_BY_KEY } from "./steps";
 import { deliver, type NotificationSpec } from "./notify";
 import { dueText, step, trackingDelivered, trackingText, withDue } from "./stepkit";
@@ -691,6 +692,8 @@ export interface DevInputs {
   manual?: Record<string, Record<string, any>>;
   /** Cores do GoProduct pelo nome, para o quadradinho das cores escritas na PO ou no app. */
   palette?: Palette;
+  /** Laudos técnicos da Qualidade ligados ao lançamento. */
+  laudos?: LaudoView[];
   today: string;
 }
 
@@ -939,7 +942,31 @@ function envioStep(x: DevInputs): StepView {
   return { ...v, data: d };
 }
 
+/**
+ * Validação da amostra com o laudo técnico da Qualidade: o laudo mais recente de cada produto vale.
+ * Reprovado trava a etapa; em elaboração, ela não conclui; aprovado (ou com concessão) conclui junto
+ * com a aprovação da amostra. Sem laudo ligado, a etapa segue só pela aprovação, como antes.
+ */
 function validacaoStep(x: DevInputs): StepView {
+  const v = validacaoBase(x);
+  const laudos = x.laudos ?? [];
+  if (!laudos.length || v.status === "na") return v;
+  const def = STEP_BY_KEY.amostra_validacao;
+  const L = laudoState(laudos);
+  const data = { ...(v.data ?? {}), laudos };
+  const doneOk = v.status === "done";
+  // Com a produção começada, o laudo só informa: a etapa já ficou para trás.
+  if (x.started) return { ...v, detail: `${v.detail} · ${L.text}`, data };
+  if (L.state === "rejected") return step(def, "blocked", 0.5, L.text, { data, source: "laudos" });
+  if (L.state === "open") {
+    if (doneOk) return step(def, "doing", 0.75, `${v.detail} · ${L.text}`, { data, source: "laudos" });
+    return { ...v, status: v.status === "todo" ? "doing" : v.status, progress: Math.max(v.progress, 0.5), detail: `${L.text} · ${v.detail}`, data };
+  }
+  if (doneOk) return { ...v, detail: `${v.detail} · ${L.text}`, data };
+  return { ...v, status: v.status === "todo" ? "doing" : v.status, progress: Math.max(v.progress, 0.75), detail: `${L.text} · falta a aprovação da amostra`, data, source: "laudos" };
+}
+
+function validacaoBase(x: DevInputs): StepView {
   const def = STEP_BY_KEY.amostra_validacao;
   const d = x.amostra;
   if (d.na) return step(def, "na", 0, "Não se aplica", { data: d });
@@ -1005,8 +1032,8 @@ function healthOf(steps: StepView[]): Health {
 }
 
 /** Lançamento ainda sem pedido (ou visto fora do pedido): só a trilha de desenvolvimento. */
-export function devProject(info: DevInfoView, skus: SkuListView, today: string, manual: Record<string, Record<string, any>> = {}, palette?: Palette): DevProjectView {
-  const by = devSteps({ info, amostra: {}, producao: {}, docsFolder: null, shipped: false, started: (stageNumber(info.stage) ?? 0) >= 5, hasCode: info.process_codes.length > 0, skus, manual, palette, today });
+export function devProject(info: DevInfoView, skus: SkuListView, today: string, manual: Record<string, Record<string, any>> = {}, palette?: Palette, laudos?: LaudoView[]): DevProjectView {
+  const by = devSteps({ info, amostra: {}, producao: {}, docsFolder: null, shipped: false, started: (stageNumber(info.stage) ?? 0) >= 5, hasCode: info.process_codes.length > 0, skus, manual, palette, laudos, today });
   const steps = DEV_KEYS.map((k) => by[k]);
   const applicable = steps.filter((s) => s.status !== "na");
   const w = applicable.reduce((a, s) => a + STEP_BY_KEY[s.key].weight, 0) || 1;
@@ -1038,6 +1065,7 @@ export async function devProjects(db: DB, itemId?: string | string[]): Promise<D
   const gp = await goproductByCode(db, [...rows.map((r) => r.code ?? ""), ...items.map((i) => i.sku_code ?? "")]);
   const palette = await loadPalette(db);
   const galeria = await galeriaByItem(db, infos.map((i) => i.item_id));
+  const laudos = await laudosByItem(db, infos.map((i) => i.item_id));
   const today = todayBR();
   return infos.map((info) => {
     const mine = [`dev:${info.item_id}`, ...info.process_codes];
@@ -1049,7 +1077,7 @@ export async function devProjects(db: DB, itemId?: string | string[]): Promise<D
     );
     const manual: Record<string, Record<string, any>> = {};
     for (const m of manualRows) if (m.scope === `dev:${info.item_id}`) manual[m.step_key] = JSON.parse(m.data);
-    return { ...devProject(info, skus, today, manual, palette), galeria: galeria.get(info.item_id) ?? null };
+    return { ...devProject(info, skus, today, manual, palette, laudos.get(info.item_id)), galeria: galeria.get(info.item_id) ?? null };
   });
 }
 

@@ -1,7 +1,7 @@
 import type { DB } from "../env";
 import { all, one, todayBR } from "../db/q";
 import { addDays, APPROVAL_LABEL, daysBetween, DESTINATION_LABEL, displayPi, fmtDate, fmtQty, itemKey, placeOf, PRODUCTION_STATUS_LABEL, SHIPMENT_STATUS_LABEL, slugsOf } from "../shared/labels";
-import type { AiInsight, DevInfoView, FiscalNoteView, Health, HoldView, Situacao, SkuListView, ItemCell, ItemKind, ItemView, NextStep, OrderView, SampleView, ShipmentInfo, StepStatus, StepView, UnitView } from "../shared/types";
+import type { AiInsight, DevInfoView, FiscalNoteView, Health, HoldView, LaudoView, Situacao, SkuListView, ItemCell, ItemKind, ItemView, NextStep, OrderView, SampleView, ShipmentInfo, StepStatus, StepView, UnitView } from "../shared/types";
 import type { FactoryPart } from "./factory";
 import { sampleTracking } from "../integrations/monday";
 import { GOPRODUCT_SKUS } from "../data/goproduct-skus";
@@ -9,6 +9,7 @@ import { SKU_CODE } from "../sheet/normalize";
 import { STEP_BY_KEY, STEPS, TEAM_LABEL, type StepDef } from "./steps";
 import { dueText, step, trackingDelivered, trackingText, withDue } from "./stepkit";
 import { buildSkuList, DEV_EDITABLE, DEV_KEYS, devInfosByCode, devSteps, goproductByCode, type SkuDbRow } from "./dev";
+import { laudosByItem } from "./laudos";
 import { loadPalette, type Palette } from "./colors";
 import { fiscalNoteView } from "../integrations/fiscal";
 import { fciCell, fciDone, loadFci, type FciRow } from "./fci";
@@ -90,6 +91,8 @@ interface Ctx {
   devManual: Record<string, Record<string, any>>;
   /** Cores do GoProduct pelo nome (quadradinho das cores da PO). */
   palette?: Palette;
+  /** Laudos técnicos da Qualidade ligados ao lançamento do pedido. */
+  laudos?: LaudoView[];
   today: string;
 }
 
@@ -202,6 +205,7 @@ function orderSteps(ctx: Ctx): Record<string, StepView> {
     skus: ctx.skus,
     manual: ctx.devManual,
     palette: ctx.palette,
+    laudos: ctx.laudos,
     today: ctx.today,
   });
   return { ...dev, producao: prod, alinhamento: alinhamento(ctx) };
@@ -993,6 +997,7 @@ export async function loadViews(db: DB, codes: string[], viewer?: string): Promi
   const factoryMap = new Map(factoryRows.map((r) => [r.item_key as string, r as unknown as FactoryRow]));
   // Desenvolvimento: lançamentos ligados pela coluna Process e a lista de SKUs (PO, planilha ou temporária).
   const devBy = await devInfosByCode(db, codes);
+  const laudosBy = await laudosByItem(db, [...new Set([...devBy.values()].flat().map((d) => d.item_id))]);
   const skuScopes = [...codes, ...[...devBy.values()].flat().map((d) => `dev:${d.item_id}`)];
   const skuRows = await all<SkuDbRow>(db, `SELECT id, scope, code, name, qty, source FROM sku_lists WHERE scope IN (SELECT value FROM json_each(?)) ORDER BY id`, [JSON.stringify(skuScopes)]);
   // Foto e link do GoProduct na lista de itens: códigos da planilha e também os da lista de SKUs
@@ -1077,6 +1082,7 @@ export async function loadViews(db: DB, codes: string[], viewer?: string): Promi
       dev,
       skus,
       palette,
+      laudos: dev[0] ? laudosBy.get(dev[0].item_id) : undefined,
       devManual: devManualOf(dev[0] ? devManualRows.filter((r) => r.scope === `dev:${dev[0].item_id}`) : [], dev.length ? null : state),
       titles: new Map(titleRows.filter((t) => t.process_code === code).map((t) => [t.unit as string, t.title as string])),
       hold: holdBy.get(code) ?? null,

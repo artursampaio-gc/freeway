@@ -1,6 +1,6 @@
 import { type ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import type { ColorSwatch, DevInfoView, DevLink, DevProjectView, DevSheet, DevTask, GaleriaInfo, SkuListView, StepView } from "../src/shared/types";
+import type { ColorSwatch, DevInfoView, DevLink, DevProjectView, DevSheet, DevTask, GaleriaInfo, LaudoCandidate, LaudoView, SkuListView, StepView } from "../src/shared/types";
 import { launchMonth } from "../src/shared/months";
 import { fmtDate, fmtQty } from "../src/shared/labels";
 import { api, attempt, Empty, fillWidth, HealthChip, html, Legend, type Me, pct, StatusChip, Swatch, toast, todayIso, Tracks } from "./core";
@@ -134,6 +134,83 @@ function Colors({ d }: { d: Record<string, any> }) {
  * Cartão de uma etapa da trilha, com as tarefas do Monday. CTR, Waitlist, Cores e Fabricação aceitam
  * marcação no app (concluir, rodar de novo, não se aplica, prazo, link, observação e as cores).
  */
+const LAUDO_RES: Record<string, string> = { A: "Aprovado", C: "Aprovado com concessão", R: "Reprovado" };
+
+/** Situação de um laudo: ícone e texto (com o laudo aberto, o resultado ainda é parcial). */
+function laudoMark(l: LaudoView): { cls: string; icon: string; text: string } {
+  if (l.status !== "finalizado") return { cls: "doing", icon: "clock", text: "Em elaboração" };
+  if (l.resultado === "R") return { cls: "blocked", icon: "x", text: "Reprovado" };
+  if (l.resultado === "C") return { cls: "risk", icon: "checkCircle", text: "Aprovado com concessão" };
+  return { cls: "done", icon: "checkCircle", text: LAUDO_RES[l.resultado ?? ""] ?? "Finalizado" };
+}
+
+/**
+ * Laudos técnicos da Qualidade (laudos-gocase) dentro da Validação da amostra: o mais recente de cada
+ * produto em destaque, os anteriores no tooltip. Ligados pelo nome ou à mão; dá para ligar e desligar aqui.
+ */
+export function LaudoBox({ itemId, laudos = [], reload }: { itemId?: string | null; laudos?: LaudoView[]; reload: () => void }) {
+  const [picking, setPicking] = useState(false);
+  const [cands, setCands] = useState<LaudoCandidate[] | null>(null);
+  const [q, setQ] = useState("");
+  if (!itemId) return null;
+  const groups = new Map<string, LaudoView[]>();
+  for (const l of laudos) {
+    const k = l.produto.toLowerCase().replace(/\s+/g, " ").trim();
+    groups.set(k, [...(groups.get(k) ?? []), l]);
+  }
+  const link = async (laudo: string, item: string | null, ok: string) => {
+    if (await attempt(() => api("POST", "/api/laudos/link", { laudo_id: laudo, item_id: item }), ok)) {
+      setPicking(false);
+      reload();
+    }
+  };
+  const openPicker = async () => {
+    setPicking(true);
+    if (!cands) setCands((await api<{ laudos: LaudoCandidate[] }>("GET", `/api/laudos/candidatos?item=${itemId}`)).laudos);
+  };
+  const words = q.trim().toLowerCase();
+  const mine = new Set(laudos.map((l) => l.id));
+  const shown = (cands ?? []).filter((c) => !mine.has(c.id) && (!words || `${c.produto} ${c.fornecedor ?? ""} ${c.etapa ?? ""}`.toLowerCase().includes(words))).slice(0, 30);
+  const when = (l: LaudoView) => (l.finalizado_em ? fmtDate(l.finalizado_em.slice(0, 10), true) : l.criado_em ? `aberto em ${fmtDate(l.criado_em.slice(0, 10), true)}` : "");
+  return html`<div class="points">
+    <div class="small faint">Laudo técnico (Qualidade)</div>
+    ${!laudos.length && html`<div class="small faint">Nenhum laudo ligado a este lançamento.</div>`}
+    ${[...groups.values()].map((list) => {
+      const [l, ...old] = list;
+      const m = laudoMark(l);
+      const tip = old.length ? `Anteriores:\n${old.map((o) => `${o.etapa ?? "Laudo"} · ${laudoMark(o).text}${o.finalizado_em ? ` · ${fmtDate(o.finalizado_em.slice(0, 10), true)}` : ""}`).join("\n")}` : undefined;
+      return html`<div class="point">
+        <span class=${`point-mark ${m.cls}`}><${Icon} name=${m.icon} /></span>
+        <div style=${{ flex: 1, minWidth: 0 }}>
+          <div class="small">${l.produto}<span class="faint"> · ${m.text}${l.etapa ? ` · ${l.etapa}` : ""}${when(l) ? ` · ${when(l)}` : ""}</span></div>
+          <div class="small faint">
+            ${l.fornecedor ?? ""}${l.fornecedor ? " · " : ""}<span data-tip=${l.via === "nome" ? "Ligado pelo nome do produto" : "Ligado à mão no Freeway"}>${l.via === "nome" ? "ligado pelo nome" : "ligado à mão"}</span>
+            ${old.length > 0 && html` · <span data-tip=${tip}>${old.length} ${old.length === 1 ? "laudo anterior" : "laudos anteriores"}</span>`}
+            ${l.pdf && html` · <a href=${l.pdf} target="_blank" rel="noopener">PDF ↗</a>`}
+          </div>
+        </div>
+        ${list.length === 1 && html`<${IconBtn} icon="x" variant="ghost" tip="Não é deste lançamento" onClick=${() => link(l.id, null, "Laudo desligado")} />`}
+      </div>`;
+    })}
+    ${picking
+      ? html`<div class="laudo-pick">
+          <div class="row">
+            <div class="search-box"><${Icon} name="search" /><input placeholder="Buscar laudo" value=${q} onInput=${(e: any) => setQ(e.target.value)} /></div>
+            <${IconBtn} icon="x" variant="ghost" tip="Fechar" onClick=${() => setPicking(false)} />
+          </div>
+          ${!cands
+            ? html`<div class="small faint">Carregando…</div>`
+            : shown.length
+              ? shown.map((c) => html`<button class="laudo-opt" onClick=${() => link(c.id, itemId, "Laudo ligado")}>
+                  <span class="small">${c.produto}<span class="faint"> · ${laudoMark(c as unknown as LaudoView).text}${c.etapa ? ` · ${c.etapa}` : ""}${c.fornecedor ? ` · ${c.fornecedor}` : ""}</span></span>
+                  ${c.item_name && html`<span class="small faint">hoje em ${c.item_name}</span>`}
+                </button>`)
+              : html`<div class="small faint">Nenhum laudo${words ? ` com "${q}"` : ""}.</div>`}
+        </div>`
+      : html`<div><button class="small with-icon" onClick=${openPicker}><${Icon} name="plus" />Ligar laudo</button></div>`}
+  </div>`;
+}
+
 export function DevStepCard({ s, tasks, wide = false, scope, reload, children }: { s: StepView; tasks?: DevTask[]; wide?: boolean; scope?: string; reload?: () => void; children?: ComponentChildren }) {
   const d = s.data ?? {};
   const [editing, setEditing] = useState(false);
@@ -450,7 +527,9 @@ export function DevRoute({ id }: { id: string }) {
         ${p.steps.map((s) =>
           s.key === "goproduct"
             ? html`<${DevStepCard} s=${by.goproduct} tasks=${i.tasks.goproduct} wide=${true}><${SkuCard} skus=${p.skus} reload=${load} /></${DevStepCard}>`
-            : html`<${DevStepCard} s=${s} tasks=${i.tasks[s.key]} scope=${`dev:${i.item_id}`} reload=${load} />`,
+            : s.key === "amostra_validacao"
+              ? html`<${DevStepCard} s=${s} tasks=${i.tasks[s.key]} scope=${`dev:${i.item_id}`} reload=${load}><${LaudoBox} itemId=${i.item_id} laudos=${s.data?.laudos} reload=${load} /></${DevStepCard}>`
+              : html`<${DevStepCard} s=${s} tasks=${i.tasks[s.key]} scope=${`dev:${i.item_id}`} reload=${load} />`,
         )}
       </div>
     </div>

@@ -1350,6 +1350,79 @@ console.log(`Perguntar: ${ch3.answer.replace(/\n/g, " | ")}`);
 }
 
 {
+  // Laudos técnicos da Qualidade (laudos-gocase) dentro da Validação da amostra.
+  const { autoMatch, laudoState, refreshLaudos } = await import("../src/domain/laudos");
+  const devs = [
+    { item_id: "1", name: "[TÉRMICOS] Copo Moove - Novas Cores" },
+    { item_id: "2", name: "[TÊXTIL] Bolsa Moove - Drop de Cores" },
+    { item_id: "3", name: "[TÊXTIL] Tote Urban (Listrada)" },
+    { item_id: "4", name: "[TÊXTIL] Tote Urban Jeans" },
+    { item_id: "5", name: "🇧🇷 [MALA] Mala Cloud - P0" },
+  ];
+  assert.equal(autoMatch("Copo Moove Cinza", "Térmicos", devs)?.item_id, "1", "liga pelo nome sem as palavras do drop");
+  assert.equal(autoMatch("Copo Moove Cinza", "Têxtil", devs), null, "categoria diferente não liga");
+  assert.equal(autoMatch("Bolsa Tote Urban", "Têxtil", devs), null, "empate entre dois lançamentos não liga");
+  assert.equal(autoMatch("Mala P0 Preto", "Mala", devs)?.item_id, "5", "2 de 3 palavras bastam");
+  assert.equal(autoMatch("Bolsa Puffer Fitness Azul", "Têxtil", devs), null, "sem lançamento parecido não liga");
+  const L = (id: string, produto: string, status: string, resultado: string | null, criado: string, etapa = "Sample 1") =>
+    ({ id, produto, categoria: "Têxtil", fornecedor: "YNS", etapa, status, resultado, versao: 1, criado_em: criado, finalizado_em: status === "finalizado" ? criado : null, pdf: null, via: "nome" as const });
+  assert.equal(laudoState([]).state, "none");
+  const ok = laudoState([L("1", "Tote Azul", "finalizado", "R", "2026-11-01"), L("2", "Tote Azul", "finalizado", "C", "2026-12-01", "Sample 2")]);
+  assert.equal(ok.state, "ok", "vale o laudo mais recente do produto");
+  assert.equal(ok.text, "Laudo técnico aprovado com concessão");
+  assert.equal(laudoState([L("2", "Tote Azul", "finalizado", "A", "2026-12-01"), L("3", "Tote Rosa", "aberto", "R", "2026-12-02")]).state, "open", "laudo aberto não conclui");
+  const rej = laudoState([L("2", "Tote Azul", "finalizado", "A", "2026-12-01"), L("4", "Tote Rosa", "finalizado", "R", "2026-12-03"), L("3", "Tote Rosa", "aberto", null, "2026-12-02")]);
+  assert.equal(rej.state, "rejected", "reprovado no laudo mais recente trava");
+  assert.ok(rej.text.includes("Tote Rosa (Sample 1)"));
+
+  // Leitura do app de laudos (só GET, com a chave) e a etapa no lançamento 501 (Tote Mini Pro).
+  const realFetch = globalThis.fetch;
+  const seen: string[] = [];
+  const laudos = [
+    { id: 90, solicitacao_id: 1, categoria: "Têxtil", produto: "Tote Mini Pro Preta", fornecedor: "YNS", status: "finalizado", resultado: "A", versao: 1, no_drive: 1, created_at: "2026-12-01 10:00:00", finalizado_em: "2026-12-02 10:00:00", updated_at: "2026-12-02 10:00:00", dados: { etapa: "Sample 2", itens: { a: 1 } }, fotos: [{}] },
+    { id: 91, solicitacao_id: 2, categoria: "Térmicos", produto: "Copo Qualquer", fornecedor: "Haoqi", status: "aberto", resultado: null, versao: 1, no_drive: 0, created_at: "2026-12-03 10:00:00", updated_at: "2026-12-03 10:00:00", dados: { etapa: "Sample 1" } },
+  ];
+  globalThis.fetch = (async (input: any, init?: any) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (!url.startsWith("https://laudos-gocase.devgogroup.com/")) return realFetch(input, init);
+    seen.push(`${init?.method ?? "GET"} ${new URL(url).pathname} ${new Headers(init?.headers).get("authorization")}`);
+    if (url.endsWith("/api/laudos")) return new Response(JSON.stringify({ ok: true, laudos }), { headers: { "content-type": "application/json" } });
+    if (url.endsWith("/api/laudos/90")) return new Response(JSON.stringify({ ok: true, laudo: { ...laudos[0], drive: { pdf: "https://drive.google.com/file/d/abc/view", versao: 1 } } }), { headers: { "content-type": "application/json" } });
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+  env.LAUDOS_API_KEY = "gdk_TESTE";
+  try {
+    const r = await refreshLaudos(env.DB, env, true);
+    assert.equal(r.laudos, 2);
+    assert.equal(r.pdfs, 1, "link do PDF pelo laudo completo");
+    assert.ok(seen.every((x) => x.startsWith("GET ") && x.endsWith("Bearer gdk_TESTE")), "só GET, com a chave");
+    let v = (await call("GET", "/api/dev/501")).project.steps.find((s: any) => s.key === "amostra_validacao");
+    assert.equal(v.data.laudos.length, 1, "o laudo da Tote Mini Pro entra na validação");
+    assert.equal(v.data.laudos[0].pdf, "https://drive.google.com/file/d/abc/view");
+    assert.equal(v.data.laudos[0].via, "nome");
+    assert.ok(v.detail.includes("Laudo técnico aprovado"), v.detail);
+    assert.ok(v.detail.includes("falta a aprovação da amostra"), "sem a aprovação da amostra, não conclui");
+    const cands = (await call("GET", "/api/laudos/candidatos?item=501")).laudos;
+    assert.equal(cands[0].id, "90", "o mais parecido primeiro");
+    await call("POST", "/api/laudos/link", { body: { laudo_id: "90", item_id: null } });
+    v = (await call("GET", "/api/dev/501")).project.steps.find((s: any) => s.key === "amostra_validacao");
+    assert.ok(!v.data?.laudos, "desligado à mão");
+    await refreshLaudos(env.DB, env, true);
+    v = (await call("GET", "/api/dev/501")).project.steps.find((s: any) => s.key === "amostra_validacao");
+    assert.ok(!v.data?.laudos, "o automático não volta a ligar o que foi desligado");
+    await call("POST", "/api/laudos/link", { body: { laudo_id: "91", item_id: "501" } });
+    v = (await call("GET", "/api/dev/501")).project.steps.find((s: any) => s.key === "amostra_validacao");
+    assert.equal(v.data.laudos[0].via, "manual");
+    assert.ok(v.detail.startsWith("Laudo técnico em elaboração: Copo Qualquer (Sample 1)"), v.detail);
+    await call("POST", "/api/laudos/link", { body: { laudo_id: "90", item_id: "501" } });
+    console.log("Laudos técnicos: leitura, ligação pelo nome e à mão e a validação ok");
+  } finally {
+    globalThis.fetch = realFetch;
+    delete env.LAUDOS_API_KEY;
+  }
+}
+
+{
   // Perguntas por mensagem direta ao app Freeway no Slack (rotina de 1 minuto).
   const { answerSlackDms, toMrkdwn } = await import("../src/domain/slack-dm");
   const realFetch = globalThis.fetch;
